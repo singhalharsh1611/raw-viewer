@@ -33,12 +33,12 @@ Picks are remembered in the browser, separately for each web address. Picked pho
 
 Reading Drive is a restricted permission. Until Google verifies the app, visitors see an "unverified app" warning and at most 100 people in total can sign in.
 
-## Put it online with Render (free)
+## Put it online with Vercel (free)
 
-1. In https://dashboard.render.com click **New > Blueprint** and connect this GitHub repository. `render.yaml` sets up a free static site with its security headers.
-2. Click **Deploy Blueprint**, then add the site's `https://....onrender.com` address to the Authorized JavaScript origins.
+1. In https://vercel.com/new import this GitHub repository. Leave every setting as it is, because `vercel.json` has them, and click **Deploy**.
+2. Add the project's `https://....vercel.app` address to the Authorized JavaScript origins. Always use that main address, because sign-in does not work on Vercel's per-deployment addresses.
 
-Photos never pass through Render, so its 5 GB a month only covers loading the app itself (under 100 KB).
+Photos never pass through Vercel, so its free limits only cover loading the app itself (under 100 KB). `render.yaml` does the same job on Render.
 
 ## Development
 
