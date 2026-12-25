@@ -38,7 +38,7 @@ for (let p = 1; p <= NEST; p++) {
 }
 http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'authorization, range');
   if (req.method === 'OPTIONS') return res.end();
   const ready = /^\/thumb\/([\w-]+)=s(\d+)$/.exec(req.url);
   if (ready) {
@@ -59,11 +59,16 @@ http.createServer((req, res) => {
   const f = files.get(id);
   if (!f) return send(404, { error: {} });
   if (u.searchParams.get('alt') !== 'media') return send(200, { id, thumbnailLink: Object.values(tree).flat().find((x) => x.id === id)?.thumbnailLink });
-  console.log('media read', ++reads);
+  console.log('media read', ++reads, req.headers.range || 'whole');
   if (process.env.BLOCK_AFTER && reads > Number(process.env.BLOCK_AFTER)) { res.writeHead(403, { 'Content-Type': 'text/html' }); return res.end('<p>your computer or network may be sending automated queries</p>'); }
   const size = typeof f === 'string' ? fs.statSync(f).size : f.length;
-  const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range || ''), a = m ? +m[1] : 0, b = m ? Math.min(+m[2], size - 1) : size - 1;
-  res.writeHead(m ? 206 : 200, { 'Content-Length': b - a + 1 });
+  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || ''), a = m ? +m[1] : 0;
+  let b = m && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+  if (process.env.STALL && !m && size > 1e6) { // send a third, then go quiet, to test resuming
+    res.writeHead(200, { 'Content-Length': size });
+    return fs.createReadStream(f, { end: Math.floor(size / 3) }).on('data', (d) => res.write(d));
+  }
+  res.writeHead(m ? 206 : 200, { 'Content-Length': b - a + 1, ...(m && { 'Content-Range': `bytes ${a}-${b}/${size}` }) });
   typeof f === 'string' ? fs.createReadStream(f, { start: a, end: b }).pipe(res) : res.end(f.subarray(a, b + 1));
 }).listen(PORT, '127.0.0.1');
 process.env.DRIVE_API_BASE = `http://localhost:${PORT}`;

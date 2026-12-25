@@ -35,7 +35,7 @@ function showRecent() {
   $('recent').hidden = !list.length;
   $('recentList').replaceChildren(...list.map((r) => {
     const row = document.createElement('div'), open = document.createElement('button'), del = document.createElement('button'), info = document.createElement('small');
-    info.textContent = [`${store.get(`picks:${r.id}`, []).length} picked${r.total ? ` of ${r.total}` : ''}`, r.time && new Date(r.time).toLocaleString()].filter(Boolean).join(', ');
+    info.textContent = [`${Math.max(0, store.get(`picks:${r.id}`, []).length - (r.gone || 0))} picked${r.total ? ` of ${r.total}` : ''}`, r.time && new Date(r.time).toLocaleString()].filter(Boolean).join(', ');
     open.type = del.type = 'button';
     const title = document.createElement('span');
     title.textContent = names[r.id] || (needsSignIn() ? 'Sign in to see the folder name' : 'Loading folder name...');
@@ -197,7 +197,7 @@ async function openFolder(link) {
   scanNote = errors.length ? `. ${errors.length} folder(s) could not be read` : '';
   settle();
   if (!all.length) $('message').textContent = 'No photos found in this folder.';
-  else remember({ rk: link.rk || '', total: all.length });
+  else remember({ rk: link.rk || '', total: all.length, gone: errors.length ? 0 : picks.size - all.reduce((n, f) => n + picks.has(f.id), 0) });
 }
 function settle() { // stop looking for the photo to return to, and show where we are
   scanning = false;
@@ -259,7 +259,8 @@ function chooseFolder(path) {
 }
 
 function counts() {
-  $('status').textContent = `${all.length} photos, ${picks.size} picked${scanNote}`;
+  const pickedHere = all.reduce((n, f) => n + picks.has(f.id), 0); // photos removed from Drive are not counted
+  $('status').textContent = `${all.length} photos, ${pickedHere} picked${scanNote}`;
   const nodes = folderTree(), find = $('findFolder').value.trim().toLowerCase();
   $('findFolder').hidden = nodes.length < 8;
   const row = (n) => {
@@ -285,7 +286,7 @@ function counts() {
     const parts = n.path.split('/');
     return parts.slice(1).every((_, i) => opened.has(parts.slice(0, i + 1).join('/')));
   });
-  const everything = { path: null, name: 'All photos', depth: 0, total: all.length, picked: all.filter((f) => picks.has(f.id)).length };
+  const everything = { path: null, name: 'All photos', depth: 0, total: all.length, picked: pickedHere };
   $('tree').replaceChildren(...(find ? [] : [row(everything)]), ...visible.map(row));
   if (find && !visible.length) $('tree').append(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'No folder with that name.' }));
 }
@@ -411,7 +412,7 @@ const actions = {
     save();
     if ($('onlyPicked').checked) refresh(); else { counts(); marks(); strip(false); }
   },
-  left: () => turn(-90), right: () => turn(90),
+  save: () => downloadCurrent(), left: () => turn(-90), right: () => turn(90),
   brighter() { bright = Math.min(3, +(bright + 0.15).toFixed(2)); marks(); },
   darker() { bright = Math.max(0.4, +(bright - 0.15).toFixed(2)); marks(); },
   auto() { auto = !auto; bright = 1; show(); },
@@ -426,12 +427,12 @@ function turn(by) {
   store.set(`turns:${root}`, turns);
   marks(); strip(false);
 }
-const KEYS = { '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
+const KEYS = { d: 'save', '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input[type=text], input[type=search], select')) return;
   if ($('app').hidden || $('dl').open || $('expired').open || e.ctrlKey || e.metaKey || e.altKey) return;
   const name = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
-  if (!name || (e.repeat && ['pick', 'auto', 'full'].includes(name))) return;
+  if (!name || (e.repeat && ['pick', 'auto', 'full', 'save'].includes(name))) return;
   e.preventDefault(); actions[name]();
 });
 document.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => { actions[b.dataset.do](); b.blur(); }; });
@@ -443,32 +444,61 @@ $('foldersBtn').onclick = () => $('folders').classList.toggle('open');
 $('home').onclick = () => { location.hash = ''; };
 
 // ---- Download: originals go straight from Google to the computer when a browser key is set.
-async function fetchRaw(f, signal) {
-  if (config.clientId) { // straight from Google to this computer, as the signed-in person
-    const headers = { ...authHeaders(), ...(f.rk ? { 'X-Goog-Drive-Resource-Keys': `${f.id}/${f.rk}` } : {}) };
-    const r = await fetch(`${config.base}/files/${f.id}?alt=media&supportsAllDrives=true`, { signal, headers });
-    if (r.ok) return r;
-    throw Object.assign(new Error('Google refused the download'), { expired: r.status === 401, blocked: r.status === 403 || r.status === 429 });
-  }
-  if (config.browserKey) {
-    const headers = f.rk ? { 'X-Goog-Drive-Resource-Keys': `${f.id}/${f.rk}` } : {};
-    const r = await fetch(`${config.base}/files/${f.id}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(config.browserKey)}`, { signal, headers });
-    if (r.ok) return r;
-    throw Object.assign(new Error('Google refused the download'), { blocked: r.status === 403 || r.status === 429 });
-  }
-  const r = await fetch(src('raw', f), { signal });
-  if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => null))?.error || 'Download failed'), { blocked: r.status === 429 });
-  return r;
+async function fetchRaw(f, signal, from = 0) {
+  const range = from ? { Range: `bytes=${from}-` } : {};
+  const rk = f.rk ? { 'X-Goog-Drive-Resource-Keys': `${f.id}/${f.rk}` } : {};
+  let r;
+  if (config.clientId || config.browserKey) { // straight from Google to this computer
+    const key = config.clientId ? '' : `&key=${encodeURIComponent(config.browserKey)}`;
+    r = await fetch(`${config.base}/files/${f.id}?alt=media&supportsAllDrives=true${key}`, { signal, headers: { ...authHeaders(), ...rk, ...range } });
+  } else r = await fetch(src('raw', f), { signal, headers: range });
+  if (r.ok) return r;
+  throw Object.assign(new Error(r.status === 404 ? 'not found' : `refused, code ${r.status}`), { expired: r.status === 401, blocked: r.status === 403 || r.status === 429 });
 }
 
-async function saveInto(dir, f, signal) {
+// Reads one raw. A quiet connection is dropped after 30 seconds, and the next try carries on from the same byte.
+const QUIET = 30000;
+const partial = new Map();
+async function fetchBytes(f, signal, report) {
+  const have = partial.get(f.id) || { chunks: [], size: 0 }, start = have.size, quiet = new AbortController();
+  partial.set(f.id, have);
+  let timer;
+  const listen = () => { clearTimeout(timer); timer = setTimeout(() => quiet.abort(), QUIET); };
+  report(have.size);
+  try {
+    listen();
+    if (!f.size || have.size < f.size) {
+      const res = await fetchRaw(f, AbortSignal.any([signal, quiet.signal]), have.size);
+      if (have.size && res.status !== 206) { have.chunks = []; have.size = 0; }
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        have.chunks.push(value); have.size += value.length;
+        listen(); report(have.size);
+      }
+    }
+    if (f.size && have.size !== f.size) {
+      if (have.size > f.size) { have.chunks = []; have.size = 0; }
+      throw new Error('incomplete download');
+    }
+    partial.delete(f.id);
+    return new Uint8Array(await new Blob(have.chunks).arrayBuffer());
+  } catch (e) {
+    if (quiet.signal.aborted && !signal.aborted) e = new Error('the connection went quiet');
+    else if (e instanceof TypeError) e = new Error('could not reach Google');
+    throw Object.assign(e, { progressed: have.size > start });
+  } finally { clearTimeout(timer); }
+}
+
+async function saveInto(dir, f, signal, report) {
   for (const part of f.parts) dir = await dir.getDirectoryHandle(part, { create: true });
   if (f.size) {
     try { if ((await (await dir.getFileHandle(f.save)).getFile()).size === f.size) return; } catch {} // already saved
   }
-  const res = await fetchRaw(f, signal);
+  const bytes = await fetchBytes(f, signal, report);
   const out = await (await dir.getFileHandle(f.save, { create: true })).createWritable();
-  await res.body.pipeTo(out, { signal });
+  await out.write(bytes); await out.close();
 }
 
 function giveToBrowser(blob, name) {
@@ -477,61 +507,100 @@ function giveToBrowser(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 10 * 60000);
 }
 
-// Runs one job per photo with retries, a progress bar and a Stop button.
+const setBusy = (busy) => {
+  $('dl').querySelectorAll('#dlBatches button, #dlDir, #dlFrom, #dlClose').forEach((b) => { b.disabled = busy; });
+  $('dlStop').hidden = !busy;
+};
+const short = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).toFixed(1)} MB`);
+const AT_ONCE = 3; // Google often limits each connection, so a few together are faster
+
+// Runs one job per photo, three at a time, with retries, live progress and a Stop button.
 async function each(files, verb, job) {
   if (config.clientId && tokenLeft() < 20 * 60000) await signIn().catch(() => {}); // start long downloads with a fresh hour
   stop = new AbortController();
-  const failed = [], controls = $('dl').querySelectorAll('#dlBatches button, #dlDir, #dlFrom, #dlClose');
-  let done = 0, blocked = false, expired = false;
-  $('dlBar').value = 0; $('dlBar').hidden = $('dlStop').hidden = false;
-  controls.forEach((b) => { b.disabled = true; });
-  for (const f of files) {
-    $('dlStatus').textContent = `${verb} ${done + failed.length + 1} of ${files.length}: ${f.name}`;
-    for (let i = 0; i < 3; i++) {
-      try { await job(f, stop.signal); done++; break; } catch (e) {
-        blocked = Boolean(e.blocked); expired = Boolean(e.expired);
-        if (stop.signal.aborted || blocked || expired) break;
-        if (i === 2) failed.push(`${f.name} (${e.message})`); else await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+  const { signal } = stop, failed = [], sum = files.reduce((n, f) => n + f.size, 0) || 1, marks = [];
+  const got = new Map(), notes = new Map(); // bytes so far, and any reconnecting message, per photo
+  let done = 0, moved = 0, blocked = false, expired = false;
+  const ended = () => signal.aborted || blocked || expired;
+  const draw = () => {
+    marks.push([Date.now(), moved]);
+    while (marks.length > 2 && marks[0][0] < Date.now() - 20000) marks.shift(); // speed over the last 20 seconds
+    const speed = (moved - marks[0][1]) / Math.max(1, (Date.now() - marks[0][0]) / 1000);
+    const at = Math.min(sum, [...got.values()].reduce((a, b) => a + b, 0)), minutes = Math.ceil((sum - at) / speed / 60);
+    const left = speed > 1000 && marks.length > 4 ? `, ${(speed / 1e6).toFixed(speed < 1e6 ? 2 : 1)} MB/s, about ${minutes >= 60 ? `${(minutes / 60).toFixed(1)} hours` : `${minutes} min`} left` : '';
+    $('dlBar').value = at / sum;
+    $('dlStatus').textContent = `${verb}: ${done} of ${files.length} done, ${short(at)} of ${short(sum)}${left}${notes.size ? `. Reconnecting ${[...notes.values()][0]}` : ''}`;
+  };
+  $('dlBar').value = 0; $('dlBar').hidden = false;
+  setBusy(true); draw();
+  const ticker = setInterval(draw, 500), queue = [...files];
+  const one = async (f) => {
+    const report = (n) => { const old = got.get(f.id) ?? n; if (n > old) moved += n - old; got.set(f.id, n); };
+    for (let i = 0; ; i++) {
+      try { await job(f, signal, report); done++; got.set(f.id, f.size); return; } catch (e) {
+        blocked ||= Boolean(e.blocked); expired ||= Boolean(e.expired);
+        if (ended()) return;
+        if (e.progressed) i = 0; // it got further, so keep going
+        if (i >= 2) { failed.push(`${f.name} (${e.message})`); return; }
+        notes.set(f.id, `${f.name}: ${e.message}`);
+        await new Promise((r) => setTimeout(r, 2000 * (i + 1)));
+        notes.delete(f.id);
+        if (ended()) return;
       }
     }
-    if (stop.signal.aborted || blocked || expired) break;
-    $('dlBar').value = (done + failed.length) / files.length;
-  }
-  $('dlStop').hidden = true;
-  controls.forEach((b) => { b.disabled = false; });
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (queue.length && !ended()) await one(queue.shift()); }));
+  clearInterval(ticker);
+  setBusy(false);
   if (expired) askToRenew();
-  const why = expired ? 'Your Google sign-in ran out.' : blocked ? 'Google is limiting downloads right now.' : stop.signal.aborted ? 'Stopped.' : '';
+  const why = expired ? 'Your Google sign-in ran out.' : blocked ? 'Google is limiting downloads right now.' : signal.aborted ? 'Stopped.' : '';
+  if (!why && !failed.length) $('dlBar').value = 1;
   return { done, failed, why, failedText: failed.length ? ` ${failed.length} failed: ${failed.slice(0, 5).join(', ')}` : '' };
 }
 
 let ready = new Map(); // photos already fetched for an unfinished ZIP, kept until the page closes
 async function downloadZip(files, name) {
   const ids = new Set(files.map((f) => f.id));
-  ready = new Map([...ready].filter(([id]) => ids.has(id)));
-  const r = await each(files, 'Getting', async (f, signal) => {
+  if (files.length > 1) ready = new Map([...ready].filter(([id]) => ids.has(id))); // a single photo leaves an unfinished ZIP alone
+  const r = await each(files, files.length > 1 ? 'Step 1 of 2, getting photos' : 'Getting photo', async (f, signal, report) => {
     if (ready.has(f.id)) return;
-    const buf = await (await fetchRaw(f, signal)).arrayBuffer();
-    if (f.size && buf.byteLength !== f.size) throw new Error('incomplete download');
-    ready.set(f.id, { path: ['Selected', ...f.parts, f.save].join('/'), crc: crc32(new Uint8Array(buf)), blob: new Blob([buf]) });
+    const buf = await fetchBytes(f, signal, report);
+    ready.set(f.id, { path: ['Selected', ...f.parts, f.save].join('/'), blob: new Blob([buf]) });
   });
   if (r.why) { $('dlStatus').textContent = `${r.why} ${r.done} of ${files.length} are ready. Keep this page open and press the same button to continue.`; return; }
   const got = files.filter((f) => ready.has(f.id));
   if (!got.length) { $('dlStatus').textContent = `Nothing downloaded.${r.failedText}`; return; }
+  let size = got.reduce((n, f) => n + ready.get(f.id).blob.size, 0);
   try {
     if (files.length === 1) giveToBrowser(ready.get(got[0].id).blob, got[0].save);
-    else giveToBrowser(makeZip(got.map((f) => ready.get(f.id))), name);
-  } catch (e) { $('dlStatus').textContent = e.message; return; }
-  ready = new Map();
+    else { // the ZIP is built here on this computer, without compressing, because raws barely shrink
+      setBusy(true);
+      for (const [i, f] of got.entries()) {
+        if (stop.signal.aborted) { $('dlStatus').textContent = 'Stopped. All photos are ready. Press the same button to make the ZIP.'; return; }
+        $('dlStatus').textContent = `Step 2 of 2, making the ZIP: ${i + 1} of ${got.length} photos added`;
+        $('dlBar').value = i / got.length;
+        const item = ready.get(f.id);
+        item.crc ??= crc32(new Uint8Array(await item.blob.arrayBuffer()));
+        await new Promise((r) => setTimeout(r)); // let the page redraw
+      }
+      const zip = makeZip(got.map((f) => ready.get(f.id)));
+      size = zip.size;
+      giveToBrowser(zip, name);
+    }
+  } catch (e) { $('dlStatus').textContent = e.message; return; } finally { setBusy(false); }
+  $('dlBar').value = 1;
+  for (const f of got) ready.delete(f.id);
   store.set(`got:${root}`, [...new Set([...store.get(`got:${root}`, []), ...got.map((f) => f.id)])]);
-  showBatches();
-  $('dlStatus').textContent = `${got.length} photo${got.length > 1 ? 's' : ''} sent to your browser's downloads.${r.failedText}`;
+  if (!$('dlBatches').hidden) showBatches();
+  $('dlStatus').textContent = `${files.length === 1 ? 'Photo' : `ZIP with ${got.length} photo${got.length > 1 ? 's' : ''}`} (${short(size)}) sent to your browser's downloads.${r.failedText}`;
+  return true;
 }
 
 async function downloadToFolder(files) {
   let dir;
   try { dir = await (await showDirectoryPicker({ mode: 'readwrite' })).getDirectoryHandle('Selected', { create: true }); }
   catch (e) { if (e.name !== 'AbortError') $('dlStatus').textContent = 'That folder cannot be used. Choose another one.'; return; }
-  const r = await each(files, 'Saving', (f, signal) => saveInto(dir, f, signal));
+  const r = await each(files, 'Saving', (f, signal, report) => saveInto(dir, f, signal, report));
   $('dlStatus').textContent = `${r.why} ${r.done} of ${files.length} saved.${r.why ? ' Choose the same folder again to continue.' : ''}${r.failedText}`.trim();
 }
 
@@ -553,7 +622,18 @@ function showBatches() {
   }));
 }
 
+// Downloads the original of the photo on screen, picked or not.
+async function downloadCurrent() {
+  const f = view[at];
+  if (!f || (wanted && f.id !== wanted) || $('dl').open) return;
+  $('dlTitle').textContent = 'Download this photo'; $('dlInfo').textContent = `${f.name}${f.size ? `, ${short(f.size)}` : ''}`;
+  $('dlBatches').hidden = $('dlFromRow').hidden = $('dlDir').hidden = true;
+  $('dlStatus').textContent = ''; $('dl').showModal();
+  if (await downloadZip([f])) setTimeout(() => { if ($('dlBatches').hidden) $('dl').close(); }, 1500);
+}
+
 $('download').onclick = () => {
+  $('dlTitle').textContent = 'Download picked raws'; $('dlBatches').hidden = false;
   const files = all.filter((f) => picks.has(f.id));
   $('dlInfo').textContent = !files.length ? 'Nothing picked yet. Press C on the photos you want.' : `${total(files)} picked. ZIPs keep your subfolders and file names.`;
   const option = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });

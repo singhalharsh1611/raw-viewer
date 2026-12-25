@@ -44,6 +44,7 @@ With sign-in, open any folder your Google account can view. Without it, the fold
 | Left / Right / Space | Previous / next |
 | C | Pick or unpick |
 | A | Auto exposure on or off |
+| D | Download the photo on screen (original raw) |
 | [ / ] | Rotate left / right (view only, the raw is not changed) |
 | + / - | Brighter / darker |
 | F | Full screen |

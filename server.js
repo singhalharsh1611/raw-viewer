@@ -150,10 +150,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/raw') {
       const stop = new AbortController();
       res.on('close', () => stop.abort());
-      const src = await media(id, rk, null, stop.signal);
+      const range = /^bytes=\d+-$/.test(req.headers.range || '') ? req.headers.range : null; // lets a stalled download resume
+      const src = await media(id, rk, range, stop.signal);
       const headers = { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment' };
       if (src.headers.get('content-length')) headers['Content-Length'] = src.headers.get('content-length');
-      res.writeHead(200, headers);
+      if (src.headers.get('content-range')) headers['Content-Range'] = src.headers.get('content-range');
+      res.writeHead(src.status, headers);
       return await pipeline(Readable.fromWeb(src.body), res);
     }
     json(res, 404, { error: 'Not found' });
