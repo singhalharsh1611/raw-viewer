@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAW Viewer</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="start">
+  <form id="open" autocomplete="off">
+    <h1>RAW Viewer</h1>
+    <p>Sort raw photos from a shared Google Drive folder without downloading them all.</p>
+    <div id="account" hidden><button type="button" id="signIn" class="primary">Sign in with Google</button><button type="button" id="signOut">Sign out</button> <span id="accountText" class="hint"></span></div>
+    <label for="link">Google Drive folder link</label>
+    <div class="row"><input id="link" type="text" autocomplete="off" placeholder="https://drive.google.com/drive/folders/..." required><button class="primary">Open</button></div>
+    <p class="hint"><span id="shareHint">Sharing must be set to "Anyone with the link".</span> Your Drive files are never changed.</p>
+    <p id="startError" class="error" role="alert"></p>
+    <p><a href="/privacy">Privacy policy</a></p>
+    <section id="recent" hidden><h2>Continue sorting</h2><div id="recentList"></div></section>
+  </form>
+</main>
+<div id="app" hidden>
+  <header>
+    <button id="home">Open another</button>
+    <button id="foldersBtn">Folders</button>
+    <span id="status" role="status"></span>
+    <span class="grow"></span>
+    <label><input type="checkbox" id="onlyPicked"> Picked only</label>
+    <button id="download" class="primary">Download picked</button>
+  </header>
+  <aside id="folders" aria-label="Folders"><input id="findFolder" type="search" placeholder="Find a folder" aria-label="Find a folder" hidden><div id="tree"></div></aside>
+  <section id="stage">
+    <img id="photo" alt="">
+    <p id="message" role="status"></p>
+    <span id="badge" hidden>Picked</span>
+    <div id="caption"></div>
+  </section>
+  <footer>
+    <div class="tools">
+      <button data-do="prev" title="Left arrow">Previous</button>
+      <button data-do="pick" title="C" class="primary" id="pickBtn">Pick (C)</button>
+      <button data-do="next" title="Right arrow or Space">Next</button>
+      <button data-do="left" title="[">Rotate left ([)</button>
+      <button data-do="right" title="]">Rotate right (])</button>
+      <button data-do="darker" title="-">Darker</button>
+      <button data-do="brighter" title="+">Brighter</button>
+      <button data-do="auto" title="A" id="autoBtn">Auto exposure: on</button>
+      <button data-do="full" title="F">Full screen</button>
+    </div>
+    <div id="strip" tabindex="-1"><div id="stripInner"></div></div>
+  </footer>
+</div>
+<dialog id="expired">
+  <h2>Sign in again</h2>
+  <p>Google sign-ins last about an hour. Your picks and place are saved.</p>
+  <p id="expiredError" class="error" role="alert"></p>
+  <button id="renew" class="primary">Continue with Google</button>
+</dialog>
+<dialog id="dl">
+  <h2>Download picked raws</h2>
+  <p id="dlInfo"></p>
+  <label id="dlFromRow">Photos from <select id="dlFrom"></select></label>
+  <div id="dlBatches"></div>
+  <button id="dlDir">Save into a folder without a ZIP</button>
+  <progress id="dlBar" max="1" value="0" hidden></progress>
+  <p id="dlStatus" role="status"></p>
+  <div class="row"><button id="dlStop" hidden>Stop</button><button id="dlClose">Close</button></div>
+</dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

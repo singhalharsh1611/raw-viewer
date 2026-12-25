@@ -1,0 +1,17 @@
+{
+  "name": "raw-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test test/preview.test.js test/zip.test.js",
+    "demo": "node test/demo.js"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
+  }
+}

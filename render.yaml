@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: raw-viewer
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22.20.0
+      - key: DRIVE_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false
+      - key: BROWSER_API_KEY
+        sync: false
