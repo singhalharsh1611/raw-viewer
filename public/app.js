@@ -276,7 +276,7 @@ function toggleFolder(path, open = !opened.has(path)) {
 }
 function chooseFolder(path) {
   wanted = null; folder = path; at = 0;
-  $('folders').classList.remove('open');
+  $('folders').classList.remove('open'); showFolders();
   document.activeElement?.blur();
   refresh(null);
 }
@@ -491,13 +491,16 @@ const actions = {
 // The folder list can be hidden for a bigger photo. On a narrow window it opens over the photo instead.
 const narrow = matchMedia('(max-width: 760px)');
 function showFolders() {
-  const hide = store.get('hideFolders', false);
+  const hide = store.get('hideFolders', false), open = narrow.matches ? $('folders').classList.contains('open') : !hide;
   $('app').classList.toggle('nofolders', hide);
-  $('foldersBtn').firstChild.textContent = narrow.matches ? 'Folders' : hide ? 'Show folders' : 'Hide folders';
+  $('foldersBtn').title = `${open ? 'Hide' : 'Show'} folders (S)`;
+  $('foldersBtn').setAttribute('aria-label', `${open ? 'Hide' : 'Show'} folders`);
+  $('foldersBtn').setAttribute('aria-expanded', open);
 }
 function toggleFolders() {
   if (narrow.matches) $('folders').classList.toggle('open');
-  else { store.set('hideFolders', !store.get('hideFolders', false)); showFolders(); }
+  else store.set('hideFolders', !store.get('hideFolders', false));
+  showFolders();
 }
 narrow.onchange = showFolders;
 // Turns the photo on screen only. The raw file is never changed.

@@ -25,7 +25,6 @@
 <div id="app" hidden>
   <header>
     <button id="home">Open another</button>
-    <button id="foldersBtn" title="S"><span>Hide folders</span> <kbd>S</kbd></button>
     <span id="status" role="status"></span>
     <span class="grow"></span>
     <label><input type="checkbox" id="onlyPicked"> Picked only</label>
@@ -34,6 +33,7 @@
     <button id="download" class="primary">Download picked</button>
   </header>
   <aside id="folders" aria-label="Folders"><input id="findFolder" type="search" placeholder="Find a folder" aria-label="Find a folder" hidden><div id="tree"></div></aside>
+  <button id="foldersBtn"><svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><path d="M8 2 2 8l6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <section id="stage">
     <img id="photo" alt="" draggable="false">
     <p id="message" role="status"></p>

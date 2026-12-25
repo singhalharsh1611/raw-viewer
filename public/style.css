@@ -26,7 +26,13 @@ button:disabled { opacity: .5; cursor: default; }
 header, footer { grid-column: 1 / -1; background: var(--bar); }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
 .grow { flex: 1; }
+#folders { grid-area: 2 / 1; }
+#stage, #foldersBtn { grid-area: 2 / 2; }
+#foldersBtn { z-index: 3; place-self: center start; display: grid; place-items: center; width: 22px; height: 64px; padding: 0; background: #383838e6; border-left: 0; border-radius: 0 8px 8px 0; }
+#foldersBtn:hover { background: #555; }
+#foldersBtn[aria-expanded=false] svg { transform: scaleX(-1); }
 @media (min-width: 761px) {
+  #app.nofolders #stage, #app.nofolders #foldersBtn { grid-area: 2 / 1; }
   #app.nofolders { grid-template-columns: minmax(0, 1fr); }
   #app.nofolders #folders { display: none; }
 }
@@ -81,6 +87,8 @@ progress { width: 100%; }
   #app { grid-template-columns: minmax(0, 1fr); }
   #folders { display: none; position: fixed; z-index: 2; inset: 50px 20% 0 0; background: var(--bar); }
   #folders.open { display: block; }
+  #stage, #foldersBtn { grid-area: 2 / 1; }
+  #folders.open + #foldersBtn { margin-left: 80%; }
 }
 select { font: inherit; background: #111; color: var(--text); border: 1px solid #555; border-radius: 4px; padding: 5px; max-width: 100%; }
 #dlStatus { overflow-wrap: anywhere; }
