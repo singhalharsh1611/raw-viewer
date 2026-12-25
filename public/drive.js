@@ -1,5 +1,5 @@
 // Read-only Google Drive access straight from the browser, as the signed-in person.
-import { findPreview, reader } from './raw.js';
+import { findPreview, reader } from './raw.js?v=6eab40a6c2';
 const FOLDER = 'application/vnd.google-apps.folder', SHORTCUT = 'application/vnd.google-apps.shortcut';
 const PAUSE = 15 * 60 * 1000;
 export const drive = { base: 'https://www.googleapis.com/drive/v3', token: () => '' };

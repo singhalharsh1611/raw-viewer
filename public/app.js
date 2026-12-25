@@ -1,6 +1,6 @@
-import { crc32, makeZip, makeBatches } from './zip.js';
-import { drive, listFolder, getInfo, getPreview, openFile, pauseEnds } from './drive.js';
-import { develop } from './exposure.js';
+import { crc32, makeZip, makeBatches } from './zip.js?v=436ee4ae2f';
+import { drive, listFolder, getInfo, getPreview, openFile, pauseEnds } from './drive.js?v=37b3307f9e';
+import { develop } from './exposure.js?v=1e18fbd615';
 const $ = (id) => document.getElementById(id);
 const PHOTO = /\.(cr2|cr3|crw|nef|nrw|arw|srf|sr2|dng|raf|rw2|orf|pef|jpe?g|png|heic|tiff?)$/i;
 const ITEM = 116, SCOPE = 'https://www.googleapis.com/auth/drive.readonly';

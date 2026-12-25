@@ -47,4 +47,4 @@ Visits are counted with Vercel Web Analytics (turn it on under **Analytics** in 
 
 ## Development
 
-`npm install`, then `npm start` runs it on http://localhost:3000. `npm test` runs the tests. `node test/demo.js "D:/some/folder"` uses a fake Drive with the ARW files in that folder.
+`npm install`, then `npm start` runs it on http://localhost:3000. `npm test` runs the tests. After changing a script or style, run `npm run stamp` so browsers fetch the new version. `node test/demo.js "D:/some/folder"` uses a fake Drive with the ARW files in that folder.

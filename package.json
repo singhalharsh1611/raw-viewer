@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node test/serve.js",
     "demo": "node test/demo.js",
-    "test": "node --test test/preview.test.js test/zip.test.js"
+    "test": "node --test test/preview.test.js test/zip.test.js test/stamp.test.js",
+    "stamp": "node test/stamp.js"
   },
   "engines": {
     "node": ">=22.9"
