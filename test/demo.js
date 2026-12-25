@@ -1,11 +1,11 @@
 // Runs the app against a fake Google Drive: node test/demo.js [folder with raws]
 import http from 'node:http';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
+import { serve } from './serve.js';
 import { cr2, nef } from './fixtures.js';
-import { findPreview, reader } from '../lib/raw.js';
+import { findPreview, reader } from '../public/raw.js';
 const dir = process.argv[2], PORT = 3999;
 let reads = 0; // set BLOCK_AFTER=n to imitate Google's automated-queries block after n reads
 const raws = dir ? fs.readdirSync(dir).filter((f) => /\.arw$/i.test(f)).slice(0, 12) : [];
@@ -40,13 +40,14 @@ http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'authorization, range');
   if (req.method === 'OPTIONS') return res.end();
+  if (process.env.PRIVATE && req.url.startsWith('/thumb/')) { res.removeHeader('Access-Control-Allow-Origin'); res.writeHead(403); return res.end(); } // ready-made previews refused
   const ready = /^\/thumb\/([\w-]+)=s(\d+)$/.exec(req.url);
   if (ready) {
     console.log('ready preview', ready[2]);
     if (process.env.BLOCK_THUMBS) { res.writeHead(429); return res.end('automated queries'); }
     return makeReady(ready[1], +ready[2]).then((b) => setTimeout(() => res.end(b), 300), () => { res.writeHead(404); res.end(); });
   }
-  if (process.env.GOOGLE_CLIENT_ID) { // sign-in mode: "stranger" is signed in but has no access to these files
+  { // sign-in mode: "stranger" is signed in but has no access to these files
     const who = (req.headers.authorization || '').replace('Bearer ', '');
     if (!/^(owner|stranger)-/.test(who) || req.url.includes('key=')) { res.writeHead(401); return res.end('{}'); }
     if (who.startsWith('stranger')) { res.writeHead(404); return res.end('{}'); }
@@ -71,8 +72,4 @@ http.createServer((req, res) => {
   res.writeHead(m ? 206 : 200, { 'Content-Length': b - a + 1, ...(m && { 'Content-Range': `bytes ${a}-${b}/${size}` }) });
   typeof f === 'string' ? fs.createReadStream(f, { start: a, end: b }).pipe(res) : res.end(f.subarray(a, b + 1));
 }).listen(PORT, '127.0.0.1');
-process.env.DRIVE_API_BASE = `http://localhost:${PORT}`;
-process.env.DRIVE_API_KEY = 'demo';
-process.env.CACHE_DIR ||= fs.mkdtempSync(path.join(os.tmpdir(), 'raw-viewer-demo-'));
-process.env.BROWSER_API_KEY = 'demo';
-await import('../server.js');
+serve({ config: { clientId: 'demo', base: `http://localhost:${PORT}` }, connect: `http://localhost:${PORT}` });

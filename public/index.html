@@ -11,11 +11,12 @@
   <form id="open" autocomplete="off">
     <h1>RAW Viewer</h1>
     <p>Sort raw photos from a shared Google Drive folder without downloading them all.</p>
-    <div id="account" hidden><button type="button" id="signIn" class="primary">Sign in with Google</button><button type="button" id="signOut">Sign out</button> <span id="accountText" class="hint"></span></div>
+    <div id="account"><button type="button" id="signIn" class="primary">Sign in with Google</button><button type="button" id="signOut">Sign out</button> <span id="accountText" class="hint"></span></div>
     <label for="link">Google Drive folder link</label>
     <div class="row"><input id="link" type="text" autocomplete="off" placeholder="https://drive.google.com/drive/folders/..." required><button class="primary">Open</button></div>
-    <p class="hint"><span id="shareHint">Sharing must be set to "Anyone with the link".</span> Your Drive files are never changed.</p>
+    <p class="hint">Open any folder your Google account can view. Your Drive files are never changed.</p>
     <p id="startError" class="error" role="alert"></p>
+    <p><button type="button" class="importPicks">Import picks from a teammate</button></p>
     <p><a href="/privacy">Privacy policy</a></p>
     <section id="recent" hidden><h2>Continue sorting</h2><div id="recentList"></div></section>
   </form>
@@ -27,6 +28,8 @@
     <span id="status" role="status"></span>
     <span class="grow"></span>
     <label><input type="checkbox" id="onlyPicked"> Picked only</label>
+    <button class="importPicks">Import picks</button>
+    <button id="exportPicks">Export picks</button>
     <button id="download" class="primary">Download picked</button>
   </header>
   <aside id="folders" aria-label="Folders"><input id="findFolder" type="search" placeholder="Find a folder" aria-label="Find a folder" hidden><div id="tree"></div></aside>
@@ -57,6 +60,13 @@
   <p>Google sign-ins last about an hour. Your picks and place are saved.</p>
   <p id="expiredError" class="error" role="alert"></p>
   <button id="renew" class="primary">Continue with Google</button>
+</dialog>
+<input id="importFile" type="file" accept=".json,application/json" hidden>
+<dialog id="importBox">
+  <h2>Import picks</h2>
+  <p id="importInfo"></p>
+  <p id="importError" class="error" role="alert"></p>
+  <div class="row"><button id="importAdd" class="primary">Add to my picks</button><button id="importReplace">Replace my picks</button><button id="importCancel">Cancel</button></div>
 </dialog>
 <dialog id="dl">
   <h2 id="dlTitle">Download picked raws</h2>

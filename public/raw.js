@@ -1,4 +1,5 @@
 // Finds the camera's own JPEG inside TIFF-based raws (CR2, NEF, ARW, DNG) using small range reads.
+const view = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 const HEAD = 256 * 1024, CHUNK = 64 * 1024;
 
 export function reader(fetchRange) {
@@ -14,6 +15,7 @@ export function reader(fetchRange) {
 
 export function jpegSize(b) {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  const v = view(b);
   let p = 2;
   while (p + 9 < b.length) {
     if (b[p] !== 0xff) return null;
@@ -21,9 +23,9 @@ export function jpegSize(b) {
     if (m === 0xff) { p++; continue; }
     if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) {
       if (m > 0xc2) return null; // lossless JPEG = the sensor data itself
-      return { h: b.readUInt16BE(p + 5), w: b.readUInt16BE(p + 7) };
+      return { h: v.getUint16(p + 5), w: v.getUint16(p + 7) };
     }
-    p += 2 + b.readUInt16BE(p + 2);
+    p += 2 + v.getUint16(p + 2);
   }
   return null;
 }
@@ -32,10 +34,11 @@ const SIZES = { 1: 1, 3: 2, 4: 4, 13: 4 };
 
 export async function findPreview(read) {
   const h = await read(0, 8);
-  const le = h.toString('latin1', 0, 2) === 'II';
-  if (!le && h.toString('latin1', 0, 2) !== 'MM') return null;
-  const u16 = (b, o) => (le ? b.readUInt16LE(o) : b.readUInt16BE(o));
-  const u32 = (b, o) => (le ? b.readUInt32LE(o) : b.readUInt32BE(o));
+  if (h.length < 8) return null;
+  const order = String.fromCharCode(h[0], h[1]), le = order === 'II';
+  if (!le && order !== 'MM') return null;
+  const u16 = (b, o) => view(b).getUint16(o, le);
+  const u32 = (b, o) => view(b).getUint32(o, le);
   if (u16(h, 2) !== 42) return null;
 
   const queue = [u32(h, 4)], seen = new Set(), found = [];

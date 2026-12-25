@@ -1,13 +1,15 @@
 import { crc32, makeZip, makeBatches } from './zip.js';
+import { drive, listFolder, getInfo, getPreview, openFile, pauseEnds } from './drive.js';
+import { develop } from './exposure.js';
 const $ = (id) => document.getElementById(id);
 const PHOTO = /\.(cr2|cr3|crw|nef|nrw|arw|srf|sr2|dng|raf|rw2|orf|pef|jpe?g|png|heic|tiff?)$/i;
 const ITEM = 116, SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
-let config = { ready: true, browserKey: '', base: '' };
+let config = { clientId: '' };
 let root = '', run = 0, all = [], paths = [], view = [], folder = null, at = 0;
 let wanted = null, scanning = false; // photo to return to after a reload
 let picks = new Set(), auto = true, bright = 1, stop = null;
 
-const src = (kind, f) => `/api/${kind}?id=${f.id}${f.rk ? `&rk=${f.rk}` : ''}${kind === 'view' && !auto ? '&auto=0' : ''}`;
+const keyOf = (f) => `${f.id}.${auto ? 'a' : 'o'}`;
 const mb = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 const label = (p) => p || 'Main folder';
 const store = {
@@ -40,7 +42,7 @@ function showRecent() {
     const title = document.createElement('span');
     title.textContent = names[r.id] || (needsSignIn() ? 'Sign in to see the folder name' : 'Loading folder name...');
     if (!names[r.id] && !needsSignIn()) { // sorted before names were stored, so look it up once
-      const lookup = asked.has(r.id) ? Promise.reject() : getJson(`/api/info?id=${r.id}&rk=${r.rk || ''}`);
+      const lookup = asked.has(r.id) ? Promise.reject() : getInfo(r.id, r.rk);
       asked.add(r.id);
       lookup.then((d) => { store.set('names', { ...store.get('names', {}), [r.id]: d.name }); title.textContent = d.name; })
         .catch(() => { title.textContent = `Unnamed folder (${r.id.slice(0, 8)})`; });
@@ -63,12 +65,14 @@ function parseLink(text) {
   return m && { id: m[1], rk: (text.match(/resourcekey=([\w-]+)/i) || [])[1] || '' };
 }
 
-// ---- Google sign-in. The token stays in this tab only and lasts about an hour.
+// ---- Google sign-in. It is kept in this browser until it runs out (about an hour) or the person signs out.
 let token = null, tokenClient = null, signedIn = null;
-try { token = JSON.parse(sessionStorage.getItem('token')); } catch {}
+const loadToken = () => { token = store.get('token', null); if (token && !(token.until > Date.now())) forgetToken(); };
+loadToken();
+addEventListener('storage', (e) => { if (e.key === 'token') loadToken(); }); // signed in, renewed or signed out in another tab
 const tokenLeft = () => (token ? token.until - Date.now() : 0);
-const authHeaders = () => (config.clientId && token ? { Authorization: `Bearer ${token.value}` } : {});
-const needsSignIn = () => Boolean(config.clientId) && tokenLeft() < 5000;
+drive.token = () => token?.value || '';
+const needsSignIn = () => tokenLeft() < 5000;
 
 async function setUpSignIn() {
   if (!window.google?.accounts) {
@@ -86,7 +90,7 @@ async function setUpSignIn() {
       if (r.error) return finish('Google did not complete the sign-in.');
       if (!google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return finish('Tick the box that lets the app see your Drive files, then try again.');
       token = { value: r.access_token, until: Date.now() + r.expires_in * 1000 };
-      try { sessionStorage.setItem('token', JSON.stringify(token)); } catch {}
+      store.set('token', token);
       finish();
     },
     error_callback: (e) => finish(e.type === 'popup_failed_to_open' ? 'Allow pop-ups for this site, then try again.' : 'The Google sign-in window was closed.'),
@@ -97,26 +101,19 @@ function signIn() { // must be started by a click, because it opens a pop-up
   signedIn?.reject(new Error('Restarted'));
   return new Promise((resolve, reject) => { signedIn = { resolve, reject }; tokenClient.requestAccessToken({ prompt: '' }); });
 }
-function forgetToken() { token = null; try { sessionStorage.removeItem('token'); } catch {} }
+function forgetToken() { token = null; localStorage.removeItem('token'); }
 function askToRenew() {
-  if (!config.clientId || $('expired').open) return;
+  if ($('expired').open) return;
   forgetToken(); $('expiredError').textContent = ''; $('expired').showModal();
 }
 function showAccount() {
-  $('account').hidden = !config.clientId; $('shareHint').hidden = Boolean(config.clientId);
   $('signIn').hidden = !needsSignIn(); $('signOut').hidden = needsSignIn();
   $('accountText').textContent = needsSignIn() ? 'The app can only view your Drive files, never change them.' : 'Signed in';
 }
 
-async function getJson(url) {
-  for (let i = 0; ; i++) {
-    let res;
-    try { res = await fetch(url, { headers: authHeaders() }); } catch (e) { if (i > 3) throw new Error('No connection to the server'); }
-    if (res?.ok) return res.json();
-    if (res?.status === 401) { askToRenew(); throw new Error('Sign in with Google first.'); }
-    if (res && res.status !== 503 && res.status !== 429 || i > 3) throw new Error((await res?.json().catch(() => null))?.error || 'Server error');
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
-  }
+// Runs a Drive request and asks for a new sign-in when the old one has run out.
+async function asMe(request) {
+  try { return await request; } catch (e) { if (e.expired) askToRenew(); throw e; }
 }
 
 // Windows does not allow some characters, and Drive allows two files with one name.
@@ -156,7 +153,7 @@ async function openFolder(link) {
   const cached = await listCache.get(root);
   if (mine !== run) return;
   if (cached?.length) { setPhotos(cached); settle(); }
-  getJson(`/api/info?id=${link.id}&rk=${link.rk || ''}`).then((d) => {
+  getInfo(link.id, link.rk).then((d) => {
     store.set('names', { ...store.get('names', {}), [link.id]: d.name });
   }).catch(() => {});
 
@@ -172,9 +169,9 @@ async function openFolder(link) {
       try {
         let page = '';
         do {
-          const d = await getJson(`/api/list?id=${dir.id}&rk=${dir.rk || ''}&page=${encodeURIComponent(page)}`);
+          const d = await asMe(listFolder(dir.id, dir.rk, page));
           if (mine !== run) return;
-          page = d.next || '';
+          page = d.next;
           const files = d.files.filter((f) => PHOTO.test(f.name));
           uniqueNames(files, fileNames); uniqueNames(d.folders, folderNames);
           for (const f of files) { f.parts = dir.parts; f.path = path; found.push(f); }
@@ -291,23 +288,35 @@ function counts() {
   if (find && !visible.length) $('tree').append(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'No folder with that name.' }));
 }
 
-// Fetches a preview as the signed-in person and returns a local image address.
-async function fetchImage(url, signal) {
-  for (let i = 0; ; i++) {
-    const res = await fetch(url, { headers: authHeaders(), signal }).catch(() => null);
-    if (signal.aborted) throw new Error('skipped');
-    if (res?.ok) return URL.createObjectURL(await res.blob());
-    if (res?.status === 401) { askToRenew(); throw new Error('signed out'); }
-    if ((res && res.status !== 503) || i >= 2) throw new Error('failed');
-    await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
-  }
+// Full previews are kept in this browser, so photos already seen open without asking Google again.
+const KEEP = 2000;
+const seen = {
+  async get(id) {
+    try {
+      const r = await (await caches.open('previews')).match(`/preview/${id}`);
+      return r && { blob: await r.blob(), angle: r.headers.has('x-angle') ? Number(r.headers.get('x-angle')) : undefined };
+    } catch { return null; }
+  },
+  async set(id, { blob, angle }) {
+    try { await (await caches.open('previews')).put(`/preview/${id}`, new Response(blob, { headers: angle === undefined ? {} : { 'x-angle': String(angle) } })); } catch {}
+  },
+  async trim() {
+    try { const c = await caches.open('previews'), keys = await c.keys(); for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) await c.delete(k); } catch {}
+  },
+};
+async function fetchImage(f, small, signal) {
+  const useAuto = small || auto, kept = await seen.get(f.id);
+  signal.throwIfAborted();
+  const photo = kept || await asMe(getPreview(f, small, signal));
+  if (!kept && !small) seen.set(f.id, photo);
+  return URL.createObjectURL(await develop(photo, { auto: useAuto, size: small ? 240 : 1600 }));
 }
 
 const ahead = new Map(); // preloaded images, so moving to the next photo is instant
 function load(f) {
-  const url = src('view', f);
+  const url = keyOf(f);
   if (!ahead.has(url)) {
-    const stopper = new AbortController(), p = fetchImage(url, stopper.signal);
+    const stopper = new AbortController(), p = fetchImage(f, false, stopper.signal);
     p.stopper = stopper; p.then(() => { p.done = true; }, () => { if (ahead.get(url) === p) ahead.delete(url); });
     ahead.set(url, p);
     if (ahead.size > 40) {
@@ -325,7 +334,7 @@ function dropSkipped(near) {
 const thumbs = new Map();
 function loadThumb(f) {
   if (!thumbs.has(f.id)) {
-    const stopper = new AbortController(), p = fetchImage(src('thumb', f), stopper.signal);
+    const stopper = new AbortController(), p = fetchImage(f, true, stopper.signal);
     p.stopper = stopper; p.then(() => { p.done = true; }, () => { if (thumbs.get(f.id) === p) thumbs.delete(f.id); });
     thumbs.set(f.id, p);
   }
@@ -345,17 +354,17 @@ async function show() {
   if (!wanted) remember({ photo: f.id, folder, auto });
   $('caption').textContent = `${at + 1} / ${view.length}  ${f.path ? f.path + '/' : ''}${f.name}${f.size ? '  ' + mb(f.size) : ''}`;
   $('message').textContent = 'Loading...';
-  const key = src('view', f), next = [1, 2, 3, 4, -1].map((d) => view[at + d]).filter(Boolean);
-  dropSkipped(new Set([f, ...next].map((x) => src('view', x))));
-  const current = () => view[at] === f && src('view', f) === key;
+  const key = keyOf(f), next = [1, 2, 3, 4, -1].map((d) => view[at + d]).filter(Boolean);
+  dropSkipped(new Set([f, ...next].map(keyOf)));
+  const current = () => view[at] === f && keyOf(f) === key;
   try {
     const image = await load(f);
     if (!current()) return;
     $('photo').src = image; $('photo').alt = f.name; $('photo').hidden = false; $('message').textContent = '';
     for (const x of next) load(x).catch(() => {});
   } catch {
-    const { pausedUntil } = await getJson('/api/config').catch(() => ({}));
     if (!current()) return;
+    const pausedUntil = pauseEnds();
     $('message').textContent = pausedUntil
       ? `Google is temporarily limiting photo downloads. Your picks are saved. Try again after ${new Date(pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
       : 'This photo could not be previewed. You can still pick it.';
@@ -430,7 +439,7 @@ function turn(by) {
 const KEYS = { d: 'save', '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input[type=text], input[type=search], select')) return;
-  if ($('app').hidden || $('dl').open || $('expired').open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ($('app').hidden || $('dl').open || $('expired').open || $('importBox').open || e.ctrlKey || e.metaKey || e.altKey) return;
   const name = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!name || (e.repeat && ['pick', 'auto', 'full', 'save'].includes(name))) return;
   e.preventDefault(); actions[name]();
@@ -444,18 +453,6 @@ $('foldersBtn').onclick = () => $('folders').classList.toggle('open');
 $('home').onclick = () => { location.hash = ''; };
 
 // ---- Download: originals go straight from Google to the computer when a browser key is set.
-async function fetchRaw(f, signal, from = 0) {
-  const range = from ? { Range: `bytes=${from}-` } : {};
-  const rk = f.rk ? { 'X-Goog-Drive-Resource-Keys': `${f.id}/${f.rk}` } : {};
-  let r;
-  if (config.clientId || config.browserKey) { // straight from Google to this computer
-    const key = config.clientId ? '' : `&key=${encodeURIComponent(config.browserKey)}`;
-    r = await fetch(`${config.base}/files/${f.id}?alt=media&supportsAllDrives=true${key}`, { signal, headers: { ...authHeaders(), ...rk, ...range } });
-  } else r = await fetch(src('raw', f), { signal, headers: range });
-  if (r.ok) return r;
-  throw Object.assign(new Error(r.status === 404 ? 'not found' : `refused, code ${r.status}`), { expired: r.status === 401, blocked: r.status === 403 || r.status === 429 });
-}
-
 // Reads one raw. A quiet connection is dropped after 30 seconds, and the next try carries on from the same byte.
 const QUIET = 30000;
 const partial = new Map();
@@ -468,7 +465,7 @@ async function fetchBytes(f, signal, report) {
   try {
     listen();
     if (!f.size || have.size < f.size) {
-      const res = await fetchRaw(f, AbortSignal.any([signal, quiet.signal]), have.size);
+      const res = await openFile(f, AbortSignal.any([signal, quiet.signal]), have.size ? `bytes=${have.size}-` : '');
       if (have.size && res.status !== 206) { have.chunks = []; have.size = 0; }
       const reader = res.body.getReader();
       for (;;) {
@@ -516,7 +513,7 @@ const AT_ONCE = 3; // Google often limits each connection, so a few together are
 
 // Runs one job per photo, three at a time, with retries, live progress and a Stop button.
 async function each(files, verb, job) {
-  if (config.clientId && tokenLeft() < 20 * 60000) await signIn().catch(() => {}); // start long downloads with a fresh hour
+  if (tokenLeft() < 20 * 60000) await signIn().catch(() => {}); // start long downloads with a fresh hour
   stop = new AbortController();
   const { signal } = stop, failed = [], sum = files.reduce((n, f) => n + f.size, 0) || 1, marks = [];
   const got = new Map(), notes = new Map(); // bytes so far, and any reconnecting message, per photo
@@ -649,11 +646,61 @@ $('dlStop').onclick = () => stop?.abort();
 $('dlClose').onclick = () => $('dl').close();
 $('dl').addEventListener('cancel', (e) => { if ($('dlClose').disabled) e.preventDefault(); });
 
+// ---- Sharing picks: a small file that lists the picked photos, for teammates who can open the same folder.
+$('exportPicks').onclick = () => {
+  const files = all.filter((f) => picks.has(f.id));
+  if (!files.length) { $('status').textContent = 'Nothing to export yet. Press C on the photos you want.'; return; }
+  const name = store.get('names', {})[root] || 'Photos', recent = store.get('recent', []).find((r) => r.id === root);
+  const data = { app: 'raw-viewer', version: 1, folder: { id: root, rk: recent?.rk || '', name }, picks: files.map((f) => ({ id: f.id, file: f.path ? `${f.path}/${f.name}` : f.name, turn: turns[f.id] })) };
+  giveToBrowser(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), `${clean(name)} - ${files.length} picks.json`);
+  $('status').textContent = `Exported ${files.length} picks. Send the file to a teammate.`;
+};
+const idOk = (s) => typeof s === 'string' && /^[\w-]{10,200}$/.test(s);
+async function readPicks(file) {
+  const bad = new Error('This is not a picks file from RAW Viewer.');
+  if (file.size > 20e6) throw bad;
+  let d;
+  try { d = JSON.parse(await file.text()); } catch { throw bad; }
+  if (d?.app !== 'raw-viewer' || !idOk(d.folder?.id) || !Array.isArray(d.picks)) throw bad;
+  const list = d.picks.filter((p) => idOk(p?.id));
+  if (!list.length) throw new Error('This file has no picks in it.');
+  return { id: d.folder.id, rk: /^[\w-]{1,100}$/.test(d.folder.rk) ? d.folder.rk : '', name: String(d.folder.name || 'Photos').slice(0, 200), list };
+}
+let incoming = null;
+$('importFile').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    incoming = await readPicks(file);
+    const mine = store.get(`picks:${incoming.id}`, []), fresh = incoming.list.filter((p) => !mine.includes(p.id)).length;
+    $('importInfo').textContent = `${incoming.list.length} picks for "${incoming.name}".` + (mine.length ? ` You have ${mine.length} picks there, and ${fresh} of these are new.` : '');
+    $('importReplace').hidden = !mine.length;
+    $('importAdd').textContent = mine.length ? 'Add to my picks' : 'Import and open the folder';
+    $('importError').textContent = '';
+    $('importBox').showModal();
+  } catch (err) { ($('app').hidden ? $('startError') : $('status')).textContent = err.message; }
+};
+async function applyPicks(replace) {
+  const { id, rk, name, list } = incoming;
+  if (needsSignIn()) { try { await signIn(); } catch (e) { $('importError').textContent = e.message; return; } }
+  const ids = [...new Set([...(replace ? [] : store.get(`picks:${id}`, [])), ...list.map((p) => p.id)])], rotated = store.get(`turns:${id}`, {});
+  for (const p of list) if ([90, 180, 270].includes(p.turn)) rotated[p.id] ??= p.turn;
+  if (!store.set(`picks:${id}`, ids)) { $('importError').textContent = 'This browser could not save the picks.'; return; }
+  store.set(`turns:${id}`, rotated); store.set('names', { [id]: name, ...store.get('names', {}) });
+  $('importBox').close();
+  go({ id, rk });
+}
+$('importAdd').onclick = () => applyPicks(false);
+$('importReplace').onclick = () => applyPicks(true);
+$('importCancel').onclick = () => $('importBox').close();
+document.querySelectorAll('.importPicks').forEach((b) => { b.onclick = () => { b.blur(); $('importFile').click(); }; });
+
 $('open').onsubmit = (e) => {
   e.preventDefault();
   const link = parseLink($('link').value);
-  $('startError').textContent = !link ? 'That is not a Google Drive folder link.' : !config.ready ? 'The server has no Google API key yet.' : '';
-  if (!link || !config.ready) return;
+  $('startError').textContent = !link ? 'That is not a Google Drive folder link.' : '';
+  if (!link) return;
   if (needsSignIn()) signIn().then(() => { showAccount(); go(link); }, (err) => { $('startError').textContent = err.message; });
   else go(link);
 };
@@ -664,7 +711,7 @@ function route() {
   const q = new URLSearchParams(location.hash.slice(1)), id = q.get('folder') || '';
   const link = /^[\w-]{10,}$/.test(id) ? { id, rk: q.get('resourcekey') || '' } : null;
   $('startError').textContent = '';
-  if (link && config.ready && !needsSignIn()) return openFolder(link);
+  if (link && !needsSignIn()) return openFolder(link);
   run++; $('app').hidden = true; $('start').hidden = false; showAccount(); showRecent();
   if (link && needsSignIn()) $('accountText').textContent = 'Sign in to carry on where you left off.';
 }
@@ -672,14 +719,15 @@ addEventListener('hashchange', route);
 $('signIn').onclick = () => signIn().then(route, (e) => { $('startError').textContent = e.message; });
 $('signOut').onclick = () => {
   if (token) window.google?.accounts?.oauth2.revoke(token.value, () => {});
-  forgetToken(); ahead.clear(); thumbs.clear(); window.caches?.delete('lists'); location.hash = ''; route();
+  forgetToken(); ahead.clear(); thumbs.clear(); window.caches?.delete('lists'); window.caches?.delete('previews'); location.hash = ''; route();
 };
 $('renew').onclick = () => signIn().then(() => {
   $('expired').close();
   if (!all.length || scanNote || scanning) route(); else show();
 }, (e) => { $('expiredError').textContent = e.message; });
 $('expired').addEventListener('cancel', (e) => e.preventDefault());
-getJson('/api/config').then((c) => {
-  config = c; route();
-  if (c.clientId) return setUpSignIn();
+fetch('/config.json').then((r) => r.json()).then((c) => {
+  config = c; if (c.base) drive.base = c.base;
+  route(); seen.trim();
+  return setUpSignIn();
 }).catch((e) => { $('startError').textContent = e.message; });

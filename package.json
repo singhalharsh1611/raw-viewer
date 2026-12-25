@@ -4,14 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.js",
-    "test": "node --test test/preview.test.js test/zip.test.js",
-    "demo": "node test/demo.js"
+    "start": "node test/serve.js",
+    "demo": "node test/demo.js",
+    "test": "node --test test/preview.test.js test/zip.test.js"
   },
   "engines": {
     "node": ">=22.9"
   },
-  "dependencies": {
+  "devDependencies": {
     "sharp": "^0.35.6"
   }
 }
