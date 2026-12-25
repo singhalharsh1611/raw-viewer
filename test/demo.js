@@ -41,6 +41,11 @@ http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'authorization, range, x-goog-drive-resource-keys');
   if (req.method === 'OPTIONS') return res.end();
   if (process.env.PRIVATE && req.url.startsWith('/thumb/')) { res.removeHeader('Access-Control-Allow-Origin'); res.writeHead(403); return res.end(); } // ready-made previews refused
+  if (req.url.startsWith('/auth?')) { // stands in for Google's sign-in page
+    const q = new URL(req.url, 'http://x').searchParams;
+    res.writeHead(302, { Location: `${q.get('redirect_uri')}#${new URLSearchParams({ state: q.get('state'), access_token: 'owner-redirect', token_type: 'Bearer', expires_in: 3599, scope: q.get('scope') })}` });
+    return res.end();
+  }
   const ready = /^\/thumb\/([\w-]+)=s(\d+)$/.exec(req.url);
   if (ready) {
     console.log('ready preview', ready[2]);
@@ -72,4 +77,4 @@ http.createServer((req, res) => {
   res.writeHead(m ? 206 : 200, { 'Content-Length': b - a + 1, ...(m && { 'Content-Range': `bytes ${a}-${b}/${size}` }) });
   typeof f === 'string' ? fs.createReadStream(f, { start: a, end: b }).pipe(res) : res.end(f.subarray(a, b + 1));
 }).listen(PORT, '127.0.0.1');
-serve({ config: { clientId: 'demo', base: `http://localhost:${PORT}` }, connect: `http://localhost:${PORT}` });
+serve({ config: { clientId: 'demo', base: `http://localhost:${PORT}`, auth: `http://localhost:${PORT}/auth` }, connect: `http://localhost:${PORT}` });

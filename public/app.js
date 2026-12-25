@@ -48,7 +48,7 @@ function showRecent() {
         .catch(() => { title.textContent = `Unnamed folder (${r.id.slice(0, 8)})`; });
     }
     open.append(title, info);
-    open.onclick = () => (needsSignIn() ? signIn().then(() => go(r), (e) => { $('startError').textContent = e.message; }) : go(r));
+    open.onclick = () => (needsSignIn() ? signIn().then(() => go(r), (e) => { if (e.blocked) signInOnThisTab(hashOf(r)); else $('startError').textContent = e.message; }) : go(r));
     del.textContent = 'Hide'; del.title = 'Remove from this list. Picks are kept.';
     del.onclick = () => {
       store.set('recent', store.get('recent', []).filter((x) => x.id !== r.id));
@@ -74,16 +74,41 @@ const tokenLeft = () => (token ? token.until - Date.now() : 0);
 drive.token = () => token?.value || '';
 const needsSignIn = () => tokenLeft() < 5000;
 
+// When the browser blocks Google's pop-up, sign in on this tab instead: go to Google and come back to the same folder.
+const blocked = () => Object.assign(new Error('Your browser blocked the Google sign-in window. Click "Sign in with Google" on the start page, then try again.'), { blocked: true });
+function signInOnThisTab(hash = location.hash) {
+  const state = crypto.randomUUID();
+  sessionStorage.setItem('signIn', JSON.stringify({ state, hash }));
+  location.assign(`${config.auth || 'https://accounts.google.com/o/oauth2/v2/auth'}?${new URLSearchParams({ client_id: config.clientId, redirect_uri: `${location.origin}/`, response_type: 'token', scope: SCOPE, state })}`);
+}
+// Returns a message when the person came back from Google without finishing the sign-in.
+function comeBack() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (!q.has('state')) return '';
+  let sent = null;
+  try { sent = JSON.parse(sessionStorage.getItem('signIn')); } catch {}
+  sessionStorage.removeItem('signIn');
+  const ours = sent?.state === q.get('state'); // anything else did not start here, so its token is not used
+  history.replaceState(null, '', `/${ours ? sent.hash : ''}`); // takes the token out of the address bar
+  if (!ours) return 'The sign-in could not be checked. Please try again.';
+  if (!q.get('access_token')) return 'Google did not complete the sign-in.';
+  if (!(q.get('scope') || '').split(' ').includes(SCOPE)) return 'Tick the box that lets the app see your Drive files, then try again.';
+  token = { value: q.get('access_token'), until: Date.now() + Number(q.get('expires_in')) * 1000 };
+  store.set('token', token);
+  return '';
+}
+
+let noPopup = false; // Google's pop-up script could not load
 async function setUpSignIn() {
   if (!window.google?.accounts) {
     await new Promise((ok, bad) => {
       const s = document.createElement('script');
       s.src = 'https://accounts.google.com/gsi/client'; s.onload = ok;
-      s.onerror = () => bad(new Error('Google sign-in could not load. Check your connection or ad blocker.'));
+      s.onerror = () => { noPopup = true; bad(blocked()); };
       document.head.append(s);
     });
   }
-  const finish = (error) => { const p = signedIn; signedIn = null; error ? p?.reject(new Error(error)) : p?.resolve(); };
+  const finish = (error) => { const p = signedIn; signedIn = null; error ? p?.reject(error instanceof Error ? error : new Error(error)) : p?.resolve(); };
   tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: config.clientId, scope: SCOPE,
     callback: (r) => {
@@ -93,10 +118,11 @@ async function setUpSignIn() {
       store.set('token', token);
       finish();
     },
-    error_callback: (e) => finish(e.type === 'popup_failed_to_open' ? 'Allow pop-ups for this site, then try again.' : 'The Google sign-in window was closed.'),
+    error_callback: (e) => finish(e.type === 'popup_failed_to_open' ? blocked() : 'The Google sign-in window was closed.'),
   });
 }
 function signIn() { // must be started by a click, because it opens a pop-up
+  if (noPopup) return Promise.reject(blocked());
   if (!tokenClient) return Promise.reject(new Error('Google sign-in is still loading. Try again in a moment.'));
   signedIn?.reject(new Error('Restarted'));
   return new Promise((resolve, reject) => { signedIn = { resolve, reject }; tokenClient.requestAccessToken({ prompt: '' }); });
@@ -705,7 +731,7 @@ $('open').onsubmit = (e) => {
   const link = parseLink($('link').value);
   $('startError').textContent = !link ? 'That is not a Google Drive folder link.' : '';
   if (!link) return;
-  if (needsSignIn()) signIn().then(() => { showAccount(); go(link); }, (err) => { $('startError').textContent = err.message; });
+  if (needsSignIn()) signIn().then(() => { showAccount(); go(link); }, (err) => { if (err.blocked) signInOnThisTab(hashOf(link)); else $('startError').textContent = err.message; });
   else go(link);
 };
 
@@ -720,7 +746,7 @@ function route() {
   if (link && needsSignIn()) $('accountText').textContent = 'Sign in to carry on where you left off.';
 }
 addEventListener('hashchange', route);
-$('signIn').onclick = () => signIn().then(route, (e) => { $('startError').textContent = e.message; });
+$('signIn').onclick = () => signIn().then(route, (e) => { if (e.blocked) signInOnThisTab(); else $('startError').textContent = e.message; });
 $('signOut').onclick = () => {
   if (token) window.google?.accounts?.oauth2.revoke(token.value, () => {});
   forgetToken(); ahead.clear(); thumbs.clear(); window.caches?.delete('lists'); window.caches?.delete('previews'); location.hash = ''; route();
@@ -728,10 +754,11 @@ $('signOut').onclick = () => {
 $('renew').onclick = () => signIn().then(() => {
   $('expired').close();
   if (!all.length || scanNote || scanning) route(); else show();
-}, (e) => { $('expiredError').textContent = e.message; });
+}, (e) => { if (e.blocked) signInOnThisTab(); else $('expiredError').textContent = e.message; });
 $('expired').addEventListener('cancel', (e) => e.preventDefault());
 fetch('/config.json').then((r) => r.json()).then((c) => {
   config = c; if (c.base) drive.base = c.base;
-  route(); seen.trim();
-  return setUpSignIn();
+  const problem = comeBack();
+  route(); seen.trim(); $('startError').textContent = problem;
+  return setUpSignIn().catch((e) => { if (!e.blocked) throw e; });
 }).catch((e) => { $('startError').textContent = e.message; });

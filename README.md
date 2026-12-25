@@ -28,6 +28,7 @@ Picks are remembered in the browser, separately for each web address. Picked pho
 2. Under https://console.cloud.google.com/auth/overview, set an app name and email, and choose **External**.
 3. Under **Data Access**, add the scope `https://www.googleapis.com/auth/drive.readonly`.
 4. Under **Clients**, create a **Web application** client. Add these **Authorized JavaScript origins**: `http://localhost`, `http://localhost:3000` and your website address.
+   Add your website address with a `/` at the end, such as `https://example.vercel.app/`, under **Authorized redirect URIs**. It is used when a browser blocks the sign-in pop-up.
 5. Put the **Client ID** in `public/config.json`. It is not a secret: every visitor's browser receives it. Never put a client secret or API key there.
 6. Under **Audience**, add test users. To allow everyone, first put the site online, fill in the homepage and `/privacy` address under **Branding**, then click **Publish app**.
 
