@@ -61,6 +61,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding:
 #badge { position: absolute; top: 12px; right: 12px; background: var(--pick); color: #1b1b1b; font-weight: 600; padding: 4px 10px; border-radius: 4px; }
 #caption { position: absolute; left: 0; bottom: 0; max-width: 100%; padding: 4px 10px; background: #000a; overflow-wrap: anywhere; }
 .tools button { flex: none; white-space: nowrap; }
+.icon { width: 19px; height: 19px; vertical-align: -4px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .short, .compact .long { display: none; }
 .compact .short { display: inline; }
 #pickBtn span { display: inline-block; min-width: 3.1em; }
