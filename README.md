@@ -33,11 +33,12 @@ Picks are remembered in the browser, separately for each web address. Picked pho
 
 Reading Drive is a restricted permission. Until Google verifies the app, visitors see an "unverified app" warning and at most 100 people in total can sign in.
 
-## Put it online with Cloudflare Pages (free)
+## Put it online with Render (free)
 
-1. In https://dash.cloudflare.com open Workers & Pages, create a **Pages** project and connect this GitHub repository.
-2. Leave the build command empty and set the build output directory to `public`.
-3. Deploy, then add the `https://....pages.dev` address to the Authorized JavaScript origins.
+1. In https://dashboard.render.com click **New > Blueprint** and connect this GitHub repository. `render.yaml` sets up a free static site with its security headers.
+2. Click **Deploy Blueprint**, then add the site's `https://....onrender.com` address to the Authorized JavaScript origins.
+
+Photos never pass through Render, so its 5 GB a month only covers loading the app itself (under 100 KB).
 
 ## Development
 

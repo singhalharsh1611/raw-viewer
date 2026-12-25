@@ -289,7 +289,7 @@ function counts() {
 }
 
 // Full previews are kept in this browser, so photos already seen open without asking Google again.
-const KEEP = 2000;
+const KEEP = 40000;
 const seen = {
   async get(id) {
     try {
@@ -301,7 +301,11 @@ const seen = {
     try { await (await caches.open('previews')).put(`/preview/${id}`, new Response(blob, { headers: angle === undefined ? {} : { 'x-angle': String(angle) } })); } catch {}
   },
   async trim() {
-    try { const c = await caches.open('previews'), keys = await c.keys(); for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) await c.delete(k); } catch {}
+    try {
+      const c = await caches.open('previews'), keys = await c.keys(), { usage, quota } = await navigator.storage.estimate();
+      const keep = Math.min(KEEP, usage > quota / 2 ? Math.floor(keys.length * 0.7) : KEEP); // oldest go first when the browser's space runs low
+      for (const k of keys.slice(0, Math.max(0, keys.length - keep))) await c.delete(k);
+    } catch {}
   },
 };
 async function fetchImage(f, small, signal) {
