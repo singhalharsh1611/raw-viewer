@@ -35,9 +35,10 @@
   </header>
   <aside id="folders" aria-label="Folders"><input id="findFolder" type="search" placeholder="Find a folder" aria-label="Find a folder" hidden><div id="tree"></div></aside>
   <section id="stage">
-    <img id="photo" alt="">
+    <img id="photo" alt="" draggable="false">
     <p id="message" role="status"></p>
     <span id="badge" hidden>Picked</span>
+    <span id="zoomLevel" hidden></span>
     <div id="caption"></div>
   </section>
   <footer>
@@ -48,6 +49,9 @@
       <button data-do="save" title="D">Download photo <kbd>D</kbd></button>
       <button data-do="left" title="[">Rotate left <kbd>[</kbd></button>
       <button data-do="right" title="]">Rotate right <kbd>]</kbd></button>
+      <button data-do="zoomIn" title="Z or mouse wheel">Zoom in <kbd>Z</kbd></button>
+      <button data-do="zoomOut" title="X or mouse wheel">Zoom out <kbd>X</kbd></button>
+      <button data-do="fit" title="0 or double-click">Fit <kbd>0</kbd></button>
       <button data-do="darker" title="-">Darker <kbd>-</kbd></button>
       <button data-do="brighter" title="+">Brighter <kbd>+</kbd></button>
       <button data-do="auto" title="A" id="autoBtn"><span>Auto exposure: on</span> <kbd>A</kbd></button>

@@ -14,6 +14,7 @@ Open any folder your Google account can view.
 | A | Auto exposure on or off |
 | D | Download the photo on screen (original raw) |
 | [ / ] | Rotate left / right (view only, the raw is not changed) |
+| Z / X / 0 | Zoom in / zoom out / fit. The mouse wheel, double-click and dragging also work |
 | + / - | Brighter / darker |
 | F | Full screen |
 | Home / End | First / last |

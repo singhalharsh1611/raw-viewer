@@ -391,6 +391,7 @@ async function show() {
     const image = await load(f);
     if (!current()) return;
     $('photo').src = image; $('photo').alt = f.name; $('photo').hidden = false; $('message').textContent = '';
+    $('photo').decode().then(place, () => {});
     for (const x of next) load(x).catch(() => {});
   } catch {
     if (!current()) return;
@@ -408,9 +409,37 @@ function marks() {
   const turn = view[at] ? turns[view[at].id] || 0 : 0;
   $('photo').className = turn % 180 ? 'sideways' : '';
   $('photo').style.setProperty('--turn', `${turn}deg`);
+  if (zoomedId !== view[at]?.id) { zoomedId = view[at]?.id; zoom = 1; panX = panY = 0; } // each photo starts at full frame
+  place();
   $('photo').style.filter = bright === 1 ? '' : `brightness(${bright})`;
   $('autoBtn').firstChild.textContent = `Auto exposure: ${auto ? 'on' : 'off'}`;
 }
+
+// ---- Zoom. Works on the preview that is already loaded, so it needs no extra download.
+let zoom = 1, panX = 0, panY = 0, zoomedId = '';
+function place() {
+  const p = $('photo'), box = $('stage'), side = p.className === 'sideways';
+  const w = (side ? p.naturalHeight : p.naturalWidth) || 1, h = (side ? p.naturalWidth : p.naturalHeight) || 1, fit = Math.min(box.clientWidth / w, box.clientHeight / h) * zoom;
+  const spareX = Math.max(0, (w * fit - box.clientWidth) / 2), spareY = Math.max(0, (h * fit - box.clientHeight) / 2);
+  panX = Math.max(-spareX, Math.min(spareX, panX)); panY = Math.max(-spareY, Math.min(spareY, panY)); // never drag the photo off the screen
+  p.style.setProperty('--zoom', zoom); p.style.setProperty('--x', `${panX}px`); p.style.setProperty('--y', `${panY}px`);
+  box.classList.toggle('zoomed', zoom > 1);
+  $('zoomLevel').hidden = zoom === 1; $('zoomLevel').textContent = `Zoom ${zoom.toFixed(1)}x`;
+}
+// x and y: the point that stays still, measured from the middle of the stage.
+function zoomTo(to, x = 0, y = 0) {
+  if ($('photo').hidden) return;
+  to = Math.max(1, Math.min(8, to));
+  if (to < 1.05) to = 1;
+  panX = x - (x - panX) * to / zoom; panY = y - (y - panY) * to / zoom; zoom = to;
+  place();
+}
+const fromMiddle = (e) => { const r = $('stage').getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; };
+$('stage').addEventListener('wheel', (e) => { e.preventDefault(); zoomTo(zoom * Math.exp(-Math.max(-100, Math.min(100, e.deltaY)) / 400), ...fromMiddle(e)); }, { passive: false });
+$('stage').addEventListener('dblclick', (e) => zoomTo(zoom > 1 ? 1 : 2.5, ...fromMiddle(e)));
+let grab = null; // where the drag started, relative to the photo's position
+$('stage').addEventListener('pointerdown', (e) => { if (zoom > 1 && e.button === 0) { $('stage').setPointerCapture(e.pointerId); grab = [e.clientX - panX, e.clientY - panY]; } });
+$('stage').addEventListener('pointermove', (e) => { if ($('stage').hasPointerCapture(e.pointerId)) { panX = e.clientX - grab[0]; panY = e.clientY - grab[1]; place(); } });
 
 function strip(center) {
   const box = $('strip');
@@ -454,6 +483,7 @@ const actions = {
   save: () => downloadCurrent(), left: () => turn(-90), right: () => turn(90),
   brighter() { bright = Math.min(3, +(bright + 0.15).toFixed(2)); marks(); },
   darker() { bright = Math.max(0.4, +(bright - 0.15).toFixed(2)); marks(); },
+  zoomIn: () => zoomTo(zoom * 1.4), zoomOut: () => zoomTo(zoom / 1.4), fit: () => zoomTo(1),
   auto() { auto = !auto; bright = 1; show(); },
   full() { document.fullscreenElement ? document.exitFullscreen() : $('app').requestFullscreen?.(); },
 };
@@ -466,7 +496,7 @@ function turn(by) {
   store.set(`turns:${root}`, turns);
   marks(); strip(false);
 }
-const KEYS = { d: 'save', '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
+const KEYS = { z: 'zoomIn', x: 'zoomOut', 0: 'fit', d: 'save', '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input[type=text], input[type=search], select')) return;
   if ($('app').hidden || $('dl').open || $('expired').open || $('importBox').open || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -476,7 +506,7 @@ addEventListener('keydown', (e) => {
 });
 document.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => { actions[b.dataset.do](); b.blur(); }; });
 $('strip').addEventListener('scroll', () => strip(false), { passive: true });
-addEventListener('resize', () => strip(true));
+addEventListener('resize', () => { strip(true); place(); });
 $('onlyPicked').onchange = (e) => { e.target.blur(); refresh(); };
 $('findFolder').oninput = counts;
 $('foldersBtn').onclick = () => $('folders').classList.toggle('open');
