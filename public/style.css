@@ -6,6 +6,7 @@ button, input { font: inherit; }
 button { background: #383838; color: var(--text); border: 1px solid #4a4a4a; border-radius: 4px; padding: 6px 11px; cursor: pointer; }
 button:hover { background: #454545; }
 button.primary { background: var(--pick); border-color: var(--pick); color: #1b1b1b; font-weight: 600; }
+kbd { display: inline-block; min-width: 24px; margin-left: 5px; padding: 1px 6px 2px; background: #f4f4f4; color: #111; border: 1px solid #999; border-bottom-width: 3px; border-radius: 4px; font: 700 15px/1.2 Consolas, ui-monospace, monospace; text-align: center; }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid #7db7ff; outline-offset: 1px; }
 .row { display: flex; gap: 8px; }

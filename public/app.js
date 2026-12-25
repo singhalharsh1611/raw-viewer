@@ -404,12 +404,12 @@ async function show() {
 function marks() {
   const on = Boolean(view[at] && picks.has(view[at].id));
   $('badge').hidden = !on;
-  $('pickBtn').textContent = on ? 'Unpick (C)' : 'Pick (C)';
+  $('pickBtn').firstChild.textContent = on ? 'Unpick' : 'Pick';
   const turn = view[at] ? turns[view[at].id] || 0 : 0;
   $('photo').className = turn % 180 ? 'sideways' : '';
   $('photo').style.setProperty('--turn', `${turn}deg`);
   $('photo').style.filter = bright === 1 ? '' : `brightness(${bright})`;
-  $('autoBtn').textContent = `Auto exposure: ${auto ? 'on' : 'off'}`;
+  $('autoBtn').firstChild.textContent = `Auto exposure: ${auto ? 'on' : 'off'}`;
 }
 
 function strip(center) {
