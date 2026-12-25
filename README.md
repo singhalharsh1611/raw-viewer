@@ -40,6 +40,8 @@ Reading Drive is a restricted permission. Until Google verifies the app, visitor
 
 Photos never pass through Vercel, so its free limits only cover loading the app itself (under 100 KB). `render.yaml` does the same job on Render.
 
+Visits are counted with Vercel Web Analytics (turn it on under **Analytics** in the Vercel project). `public/analytics.js` removes the Drive folder from the address before anything is sent.
+
 ## Development
 
 `npm install`, then `npm start` runs it on http://localhost:3000. `npm test` runs the tests. `node test/demo.js "D:/some/folder"` uses a fake Drive with the ARW files in that folder.

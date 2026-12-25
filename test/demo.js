@@ -38,7 +38,7 @@ for (let p = 1; p <= NEST; p++) {
 }
 http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'authorization, range');
+  res.setHeader('Access-Control-Allow-Headers', 'authorization, range, x-goog-drive-resource-keys');
   if (req.method === 'OPTIONS') return res.end();
   if (process.env.PRIVATE && req.url.startsWith('/thumb/')) { res.removeHeader('Access-Control-Allow-Origin'); res.writeHead(403); return res.end(); } // ready-made previews refused
   const ready = /^\/thumb\/([\w-]+)=s(\d+)$/.exec(req.url);
