@@ -25,7 +25,7 @@
 <div id="app" hidden>
   <header>
     <button id="home">Open another</button>
-    <button id="foldersBtn">Folders</button>
+    <button id="foldersBtn" title="S"><span>Hide folders</span> <kbd>S</kbd></button>
     <span id="status" role="status"></span>
     <span class="grow"></span>
     <label><input type="checkbox" id="onlyPicked"> Picked only</label>
@@ -43,19 +43,19 @@
   </section>
   <footer>
     <div class="tools">
-      <button data-do="prev" title="Left arrow">Previous <kbd>←</kbd></button>
+      <button data-do="prev" title="Left arrow"><span class="long">Previous</span><span class="short">Prev</span> <kbd>←</kbd></button>
       <button data-do="pick" title="C" class="primary" id="pickBtn"><span>Pick</span> <kbd>C</kbd></button>
       <button data-do="next" title="Right arrow or Space">Next <kbd>→</kbd></button>
-      <button data-do="save" title="D">Download photo <kbd>D</kbd></button>
-      <button data-do="left" title="[">Rotate left <kbd>[</kbd></button>
-      <button data-do="right" title="]">Rotate right <kbd>]</kbd></button>
+      <button data-do="save" title="D"><span class="long">Download photo</span><span class="short">Download</span> <kbd>D</kbd></button>
+      <button data-do="left" title="Rotate left: [" aria-label="Rotate left"><span class="long">Rotate left</span><span class="short">↺</span> <kbd>[</kbd></button>
+      <button data-do="right" title="Rotate right: ]" aria-label="Rotate right"><span class="long">Rotate right</span><span class="short">↻</span> <kbd>]</kbd></button>
       <button data-do="zoomIn" title="Z or mouse wheel">Zoom in <kbd>Z</kbd></button>
       <button data-do="zoomOut" title="X or mouse wheel">Zoom out <kbd>X</kbd></button>
       <button data-do="fit" title="0 or double-click">Fit <kbd>0</kbd></button>
       <button data-do="darker" title="-">Darker <kbd>-</kbd></button>
       <button data-do="brighter" title="+">Brighter <kbd>+</kbd></button>
-      <button data-do="auto" title="A" id="autoBtn"><span>Auto exposure: on</span> <kbd>A</kbd></button>
-      <button data-do="full" title="F">Full screen <kbd>F</kbd></button>
+      <button data-do="auto" title="Auto exposure: A" id="autoBtn"><span class="long">Auto exposure:</span><span class="short">Auto:</span> <span id="autoState">on</span> <kbd>A</kbd></button>
+      <button data-do="full" title="F"><span class="long">Full screen</span><span class="short">Full</span> <kbd>F</kbd></button>
     </div>
     <div id="strip" tabindex="-1"><div id="stripInner"></div></div>
   </footer>

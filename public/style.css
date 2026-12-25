@@ -26,7 +26,10 @@ button:disabled { opacity: .5; cursor: default; }
 header, footer { grid-column: 1 / -1; background: var(--bar); }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
 .grow { flex: 1; }
-#foldersBtn { display: none; }
+@media (min-width: 761px) {
+  #app.nofolders { grid-template-columns: minmax(0, 1fr); }
+  #app.nofolders #folders { display: none; }
+}
 #folders { overflow: auto; border-right: 1px solid var(--line); padding: 6px; }
 #findFolder { width: 100%; margin-bottom: 6px; padding: 6px 8px; background: #111; color: var(--text); border: 1px solid #555; border-radius: 4px; }
 #tree .line { display: flex; align-items: stretch; border-radius: 4px; }
@@ -49,7 +52,20 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding:
 #message { position: absolute; inset: 45% 20px auto; margin: 0; text-align: center; color: var(--dim); }
 #badge { position: absolute; top: 12px; right: 12px; background: var(--pick); color: #1b1b1b; font-weight: 600; padding: 4px 10px; border-radius: 4px; }
 #caption { position: absolute; left: 0; bottom: 0; max-width: 100%; padding: 4px 10px; background: #000a; overflow-wrap: anywhere; }
-.tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 7px; border-top: 1px solid var(--line); }
+.tools button { flex: none; white-space: nowrap; }
+.short, .compact .long { display: none; }
+.compact .short { display: inline; }
+#pickBtn span { display: inline-block; min-width: 3.1em; }
+#autoState { display: inline-block; min-width: 1.4em; }
+.tools.compact { gap: 4px; }
+.compact button { padding: 5px 7px; }
+.compact kbd { min-width: 21px; margin-left: 3px; padding: 0 4px 1px; font-size: 14px; }
+.tools.tiny { gap: 3px; }
+.tiny button { padding: 4px; font-size: 12px; }
+.tiny kbd { min-width: 18px; margin-left: 1px; padding: 0 3px; font-size: 13px; }
+footer { overflow: hidden; }
+.tools.wrap { flex-wrap: wrap; }
+.tools { display: flex; justify-content: center; gap: 6px; padding: 7px; border-top: 1px solid var(--line); }
 #strip { height: 98px; overflow-x: auto; overflow-y: hidden; }
 #stripInner { position: relative; height: 80px; }
 #strip button { overflow: hidden; position: absolute; top: 0; width: 112px; height: 78px; padding: 2px; background: #111; border: 2px solid transparent; }
@@ -63,10 +79,8 @@ dialog h2 { margin-top: 0; }
 progress { width: 100%; }
 @media (max-width: 760px) {
   #app { grid-template-columns: minmax(0, 1fr); }
-  #foldersBtn { display: block; }
   #folders { display: none; position: fixed; z-index: 2; inset: 50px 20% 0 0; background: var(--bar); }
   #folders.open { display: block; }
-  .tools button { padding: 6px 8px; }
 }
 select { font: inherit; background: #111; color: var(--text); border: 1px solid #555; border-radius: 4px; padding: 5px; max-width: 100%; }
 #dlStatus { overflow-wrap: anywhere; }

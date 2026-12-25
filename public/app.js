@@ -412,7 +412,7 @@ function marks() {
   if (zoomedId !== view[at]?.id) { zoomedId = view[at]?.id; zoom = 1; panX = panY = 0; } // each photo starts at full frame
   place();
   $('photo').style.filter = bright === 1 ? '' : `brightness(${bright})`;
-  $('autoBtn').firstChild.textContent = `Auto exposure: ${auto ? 'on' : 'off'}`;
+  $('autoState').textContent = auto ? 'on' : 'off';
 }
 
 // ---- Zoom. Works on the preview that is already loaded, so it needs no extra download.
@@ -485,8 +485,21 @@ const actions = {
   darker() { bright = Math.max(0.4, +(bright - 0.15).toFixed(2)); marks(); },
   zoomIn: () => zoomTo(zoom * 1.4), zoomOut: () => zoomTo(zoom / 1.4), fit: () => zoomTo(1),
   auto() { auto = !auto; bright = 1; show(); },
+  folders: toggleFolders,
   full() { document.fullscreenElement ? document.exitFullscreen() : $('app').requestFullscreen?.(); },
 };
+// The folder list can be hidden for a bigger photo. On a narrow window it opens over the photo instead.
+const narrow = matchMedia('(max-width: 760px)');
+function showFolders() {
+  const hide = store.get('hideFolders', false);
+  $('app').classList.toggle('nofolders', hide);
+  $('foldersBtn').firstChild.textContent = narrow.matches ? 'Folders' : hide ? 'Show folders' : 'Hide folders';
+}
+function toggleFolders() {
+  if (narrow.matches) $('folders').classList.toggle('open');
+  else { store.set('hideFolders', !store.get('hideFolders', false)); showFolders(); }
+}
+narrow.onchange = showFolders;
 // Turns the photo on screen only. The raw file is never changed.
 function turn(by) {
   const f = view[at];
@@ -496,20 +509,30 @@ function turn(by) {
   store.set(`turns:${root}`, turns);
   marks(); strip(false);
 }
-const KEYS = { z: 'zoomIn', x: 'zoomOut', 0: 'fit', d: 'save', '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
+const KEYS = { s: 'folders', z: 'zoomIn', x: 'zoomOut', 0: 'fit', d: 'save', '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input[type=text], input[type=search], select')) return;
   if ($('app').hidden || $('dl').open || $('expired').open || $('importBox').open || e.ctrlKey || e.metaKey || e.altKey) return;
   const name = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
-  if (!name || (e.repeat && ['pick', 'auto', 'full', 'save'].includes(name))) return;
+  if (!name || (e.repeat && ['pick', 'auto', 'full', 'save', 'folders'].includes(name))) return;
   e.preventDefault(); actions[name]();
 });
 document.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => { actions[b.dataset.do](); b.blur(); }; });
 $('strip').addEventListener('scroll', () => strip(false), { passive: true });
-addEventListener('resize', () => { strip(true); place(); });
+addEventListener('resize', () => strip(true));
+new ResizeObserver(place).observe($('stage'));
+// Keeps the buttons on one row: shorter labels first, then smaller ones. Only very narrow windows wrap.
+const tools = document.querySelector('.tools');
+new ResizeObserver(() => {
+  for (const size of ['', 'compact', 'compact tiny', 'compact wrap']) {
+    tools.className = `tools ${size}`;
+    if (tools.lastElementChild.getBoundingClientRect().right - tools.firstElementChild.getBoundingClientRect().left <= tools.clientWidth - 14) break;
+  }
+}).observe(tools);
 $('onlyPicked').onchange = (e) => { e.target.blur(); refresh(); };
 $('findFolder').oninput = counts;
-$('foldersBtn').onclick = () => $('folders').classList.toggle('open');
+$('foldersBtn').onclick = (e) => { toggleFolders(); e.currentTarget.blur(); };
+showFolders();
 $('home').onclick = () => { location.hash = ''; };
 
 // ---- Download: originals go straight from Google to the computer when a browser key is set.
