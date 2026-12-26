@@ -48,3 +48,7 @@ Visits are counted with Vercel Web Analytics (turn it on under **Analytics** in 
 ## Development
 
 `npm install`, then `npm start` runs it on http://localhost:3000. `npm test` runs the tests. After changing a script or style, run `npm run stamp` so browsers fetch the new version. `node test/demo.js "D:/some/folder"` uses a fake Drive with the ARW files in that folder.
+
+## OneDrive links
+
+Work and college OneDrive folders shared with "Anyone with the link" open without a sign-in. `api/onedrive.js` (a Vercel function) exchanges the link for a temporary visitor key. Previews and originals then go straight from Microsoft to the browser. This uses the same requests as OneDrive's own web page, not a documented API, so Microsoft can change it at any time.

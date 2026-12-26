@@ -1,5 +1,6 @@
 import { crc32, makeZip, makeBatches } from './zip.js?v=436ee4ae2f';
-import { drive, listFolder, getInfo, getPreview, openFile, pauseEnds } from './drive.js?v=37b3307f9e';
+import { drive, listFolder, getInfo, getPreview, openFile, pauseEnds } from './drive.js?v=f23c791289';
+import { FOLDER_ID, isOneDrive, parseOneDrive, restEnds } from './onedrive.js?v=eaa1766144';
 import { develop } from './exposure.js?v=1e18fbd615';
 const $ = (id) => document.getElementById(id);
 const PHOTO = /\.(cr2|cr3|crw|nef|nrw|arw|srf|sr2|dng|raf|rw2|orf|pef|jpe?g|png|heic|tiff?)$/i;
@@ -43,15 +44,15 @@ function showRecent() {
     info.textContent = [`${Math.max(0, store.get(`picks:${r.id}`, []).length - (r.gone || 0))} picked${r.total ? ` of ${r.total}` : ''}`, r.time && new Date(r.time).toLocaleString()].filter(Boolean).join(', ');
     open.type = del.type = 'button';
     const title = document.createElement('span');
-    title.textContent = names[r.id] || (needsSignIn() ? 'Sign in to see the folder name' : 'Loading folder name...');
-    if (!names[r.id] && !needsSignIn()) { // sorted before names were stored, so look it up once
+    title.textContent = names[r.id] || (needsSignIn(r) ? 'Sign in to see the folder name' : 'Loading folder name...');
+    if (!names[r.id] && !needsSignIn(r)) { // sorted before names were stored, so look it up once
       const lookup = asked.has(r.id) ? Promise.reject() : getInfo(r.id, r.rk);
       asked.add(r.id);
       lookup.then((d) => { store.set('names', { ...store.get('names', {}), [r.id]: d.name }); title.textContent = d.name; })
         .catch(() => { title.textContent = `Unnamed folder (${r.id.slice(0, 8)})`; });
     }
     open.append(title, info);
-    open.onclick = () => (needsSignIn() ? signIn().then(() => go(r), (e) => { if (e.blocked) signInOnThisTab(hashOf(r)); else $('startError').textContent = e.message; }) : go(r));
+    open.onclick = () => (needsSignIn(r) ? signIn().then(() => go(r), (e) => { if (e.blocked) signInOnThisTab(hashOf(r)); else $('startError').textContent = e.message; }) : go(r));
     del.textContent = 'Hide'; del.title = 'Remove from this list. Picks are kept.';
     del.onclick = () => {
       store.set('recent', store.get('recent', []).filter((x) => x.id !== r.id));
@@ -64,6 +65,8 @@ function showRecent() {
 
 function parseLink(text) {
   text = text.trim();
+  const one = parseOneDrive(text);
+  if (one) return one;
   const m = text.match(/\/folders\/([\w-]{10,})/) || text.match(/[?&]id=([\w-]{10,})/) || text.match(/^([\w-]{10,})$/);
   return m && { id: m[1], rk: (text.match(/resourcekey=([\w-]+)/i) || [])[1] || '' };
 }
@@ -75,7 +78,8 @@ loadToken();
 addEventListener('storage', (e) => { if (e.key === 'token') loadToken(); }); // signed in, renewed or signed out in another tab
 const tokenLeft = () => (token ? token.until - Date.now() : 0);
 drive.token = () => token?.value || '';
-const needsSignIn = () => tokenLeft() < 5000;
+const needsSignIn = (link) => !isOneDrive(link?.id) && tokenLeft() < 5000; // OneDrive links open without signing in
+const service = () => (isOneDrive(root) ? 'OneDrive' : 'Google');
 
 // When the browser blocks Google's pop-up, sign in on this tab instead: go to Google and come back to the same folder.
 const blocked = () => Object.assign(new Error('Your browser blocked the Google sign-in window. Click "Sign in with Google" on the start page, then try again.'), { blocked: true });
@@ -398,9 +402,9 @@ async function show() {
     for (const x of next) load(x).catch(() => {});
   } catch {
     if (!current()) return;
-    const pausedUntil = pauseEnds();
+    const pausedUntil = isOneDrive(f.rk) ? restEnds() : pauseEnds();
     $('message').textContent = pausedUntil
-      ? `Google is temporarily limiting photo downloads. Your picks are saved. Try again after ${new Date(pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+      ? `${service()} is temporarily limiting photo downloads. Your picks are saved. Try again after ${new Date(pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
       : 'This photo could not be previewed. You can still pick it.';
   }
 }
@@ -572,7 +576,7 @@ async function fetchBytes(f, signal, report) {
     return new Uint8Array(await new Blob(have.chunks).arrayBuffer());
   } catch (e) {
     if (quiet.signal.aborted && !signal.aborted) e = new Error('the connection went quiet');
-    else if (e instanceof TypeError) e = new Error('could not reach Google');
+    else if (e instanceof TypeError) e = new Error(`could not reach ${service()}`);
     throw Object.assign(e, { progressed: have.size > start });
   } finally { clearTimeout(timer); }
 }
@@ -602,7 +606,7 @@ const AT_ONCE = 3; // Google often limits each connection, so a few together are
 
 // Runs one job per photo, three at a time, with retries, live progress and a Stop button.
 async function each(files, verb, job) {
-  if (tokenLeft() < 20 * 60000) await signIn().catch(() => {}); // start long downloads with a fresh hour
+  if (!isOneDrive(root) && tokenLeft() < 20 * 60000) await signIn().catch(() => {}); // start long downloads with a fresh hour
   stop = new AbortController();
   const { signal } = stop, failed = [], sum = files.reduce((n, f) => n + f.size, 0) || 1, marks = [];
   const got = new Map(), notes = new Map(); // bytes so far, and any reconnecting message, per photo
@@ -639,7 +643,7 @@ async function each(files, verb, job) {
   clearInterval(ticker);
   setBusy(false);
   if (expired) askToRenew();
-  const why = expired ? 'Your Google sign-in ran out.' : blocked ? 'Google is limiting downloads right now.' : signal.aborted ? 'Stopped.' : '';
+  const why = expired ? 'Your Google sign-in ran out.' : blocked ? `${service()} is limiting downloads right now.` : signal.aborted ? 'Stopped.' : '';
   if (!why && !failed.length) $('dlBar').value = 1;
   return { done, failed, why, failedText: failed.length ? ` ${failed.length} failed: ${failed.slice(0, 5).join(', ')}` : '' };
 }
@@ -745,12 +749,13 @@ $('exportPicks').onclick = () => {
   $('status').textContent = `Exported ${files.length} picks. Send the file to a teammate.`;
 };
 const idOk = (s) => typeof s === 'string' && /^[\w-]{10,200}$/.test(s);
+const folderOk = (s) => idOk(s) || (typeof s === 'string' && FOLDER_ID.test(s));
 async function readPicks(file) {
   const bad = new Error('This is not a picks file from RAW Viewer.');
   if (file.size > 20e6) throw bad;
   let d;
   try { d = JSON.parse(await file.text()); } catch { throw bad; }
-  if (d?.app !== 'raw-viewer' || !idOk(d.folder?.id) || !Array.isArray(d.picks)) throw bad;
+  if (d?.app !== 'raw-viewer' || !folderOk(d.folder?.id) || !Array.isArray(d.picks)) throw bad;
   const list = d.picks.filter((p) => idOk(p?.id));
   if (!list.length) throw new Error('This file has no picks in it.');
   return { id: d.folder.id, rk: /^[\w-]{1,100}$/.test(d.folder.rk) ? d.folder.rk : '', name: String(d.folder.name || 'Photos').slice(0, 200), list };
@@ -772,7 +777,7 @@ $('importFile').onchange = async (e) => {
 };
 async function applyPicks(replace) {
   const { id, rk, name, list } = incoming;
-  if (needsSignIn()) { try { await signIn(); } catch (e) { $('importError').textContent = e.message; return; } }
+  if (needsSignIn({ id })) { try { await signIn(); } catch (e) { $('importError').textContent = e.message; return; } }
   const ids = [...new Set([...(replace ? [] : store.get(`picks:${id}`, [])), ...list.map((p) => p.id)])], rotated = store.get(`turns:${id}`, {});
   for (const p of list) if ([90, 180, 270].includes(p.turn)) rotated[p.id] ??= p.turn;
   if (!store.set(`picks:${id}`, ids)) { $('importError').textContent = 'This browser could not save the picks.'; return; }
@@ -788,9 +793,9 @@ document.querySelectorAll('.importPicks').forEach((b) => { b.onclick = () => { b
 $('open').onsubmit = (e) => {
   e.preventDefault();
   const link = parseLink($('link').value);
-  $('startError').textContent = !link ? 'That is not a Google Drive folder link.' : '';
-  if (!link) return;
-  if (needsSignIn()) signIn().then(() => { showAccount(); go(link); }, (err) => { if (err.blocked) signInOnThisTab(hashOf(link)); else $('startError').textContent = err.message; });
+  $('startError').textContent = !link ? 'That is not a Google Drive or OneDrive folder link.' : link.error || '';
+  if (!link || link.error) return;
+  if (needsSignIn(link)) signIn().then(() => { showAccount(); go(link); }, (err) => { if (err.blocked) signInOnThisTab(hashOf(link)); else $('startError').textContent = err.message; });
   else go(link);
 };
 
@@ -798,11 +803,11 @@ $('open').onsubmit = (e) => {
 function go(link) { if (location.hash === hashOf(link)) route(); else location.hash = hashOf(link); }
 function route() {
   const q = new URLSearchParams(location.hash.slice(1)), id = q.get('folder') || '';
-  const link = /^[\w-]{10,}$/.test(id) ? { id, rk: q.get('resourcekey') || '' } : null;
+  const link = /^[\w-]{10,}$/.test(id) || FOLDER_ID.test(id) ? { id, rk: q.get('resourcekey') || '' } : null;
   $('startError').textContent = '';
-  if (link && !needsSignIn()) return openFolder(link);
+  if (link && !needsSignIn(link)) return openFolder(link);
   run++; $('app').hidden = true; $('start').hidden = false; showAccount(); showRecent();
-  if (link && needsSignIn()) $('accountText').textContent = 'Sign in to carry on where you left off.';
+  if (link && needsSignIn(link)) $('accountText').textContent = 'Sign in to carry on where you left off.';
 }
 addEventListener('hashchange', route);
 $('signIn').onclick = () => signIn().then(route, (e) => { if (e.blocked) signInOnThisTab(); else $('startError').textContent = e.message; });

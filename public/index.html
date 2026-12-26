@@ -12,11 +12,11 @@
   <p class="watermark">By Harsh ❤️</p>
   <form id="open" autocomplete="off">
     <h1>RAW Viewer</h1>
-    <p>Sort raw photos from a shared Google Drive folder without downloading them all.</p>
+    <p>Sort raw photos from a shared Google Drive or OneDrive folder without downloading them all.</p>
     <div id="account"><button type="button" id="signIn" class="primary">Sign in with Google</button><button type="button" id="signOut">Sign out</button> <span id="accountText" class="hint"></span></div>
-    <label for="link">Google Drive folder link</label>
+    <label for="link">Google Drive or OneDrive folder link</label>
     <div class="row"><input id="link" type="text" autocomplete="off" placeholder="https://drive.google.com/drive/folders/..." required><button class="primary">Open</button></div>
-    <p class="hint">Open any folder your Google account can view. Your Drive files are never changed.</p>
+    <p class="hint">Google Drive: any folder your account can view. OneDrive: work or college folders shared with "Anyone with the link", no sign-in needed. Your files are never changed.</p>
     <p id="startError" class="error" role="alert"></p>
     <p><button type="button" class="importPicks">Import picks from a teammate</button></p>
     <p><a href="/privacy">Privacy policy</a></p>
@@ -85,6 +85,6 @@
   <p id="dlStatus" role="status"></p>
   <div class="row"><button id="dlStop" hidden>Stop</button><button id="dlClose">Close</button></div>
 </dialog>
-<script type="module" src="/app.js?v=7983d7e96b"></script>
+<script type="module" src="/app.js?v=6fb967eeae"></script>
 </body>
 </html>

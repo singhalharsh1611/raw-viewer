@@ -1,4 +1,5 @@
-// Read-only Google Drive access straight from the browser, as the signed-in person.
+// Read-only Google Drive access straight from the browser, as the signed-in person. OneDrive items are passed on to onedrive.js.
+import { isOneDrive, listOneDrive, oneDriveInfo, openOneDrive, oneDrivePreview } from './onedrive.js?v=eaa1766144';
 import { findPreview, reader } from './raw.js?v=6eab40a6c2';
 const FOLDER = 'application/vnd.google-apps.folder', SHORTCUT = 'application/vnd.google-apps.shortcut';
 const PAUSE = 15 * 60 * 1000;
@@ -39,6 +40,7 @@ const links = new Map();
 const keepLink = (id, url) => { if (url) links.set(id, { url, until: Date.now() + 3600e3 }); };
 
 export async function listFolder(id, rk, pageToken) {
+  if (isOneDrive(id) || isOneDrive(rk)) return listOneDrive(isOneDrive(id) ? id : rk, id, pageToken);
   const d = await (await call('/files', {
     q: `'${id}' in parents and trashed = false`, pageToken,
     pageSize: pageToken ? '1000' : '100', orderBy: 'folder,name_natural', // a small first page shows photos sooner
@@ -56,11 +58,12 @@ export async function listFolder(id, rk, pageToken) {
   return { folders, files, next: d.nextPageToken || '' };
 }
 export async function getInfo(id, rk, signal) {
+  if (isOneDrive(id)) return oneDriveInfo(id);
   const d = await (await call(`/files/${id}`, { fields: 'id,name,thumbnailLink', supportsAllDrives: 'true' }, { id, rk, signal })).json();
   keepLink(id, d.thumbnailLink);
   return d;
 }
-export const openFile = (f, signal, range) => call(`/files/${f.id}`, { alt: 'media', supportsAllDrives: 'true' },
+export const openFile = (f, signal, range) => isOneDrive(f.rk) ? openOneDrive(f, signal, range) : call(`/files/${f.id}`, { alt: 'media', supportsAllDrives: 'true' },
   { id: f.id, rk: f.rk, signal, headers: range ? { Range: range } : {} });
 
 // A few requests at a time: the photo on screen and the next ones first, then thumbnails, newest first.
@@ -105,6 +108,7 @@ async function embeddedPreview(f, signal) {
 
 export function getPreview(f, small, signal) {
   return inTurn(small, signal, async () => {
+    if (isOneDrive(f.rk)) return await oneDrivePreview(f, small ? 320 : 1600, signal) || embeddedPreview(f, signal);
     const blob = await readyPreview(f, small ? 320 : 1600, signal);
     return blob ? { blob } : embeddedPreview(f, signal);
   });
