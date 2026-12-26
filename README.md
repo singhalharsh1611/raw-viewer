@@ -11,7 +11,7 @@ Open any folder your Google account can view.
 |---|---|
 | Left / Right / Space | Previous / next |
 | C | Pick or unpick |
-| A | Auto exposure on or off |
+| A | Auto exposure on or off (JPG and PNG have their own setting, off by default) |
 | D | Download the photo on screen (original raw) |
 | [ / ] | Rotate left / right (view only, the raw is not changed) |
 | S | Hide / show the folder list |

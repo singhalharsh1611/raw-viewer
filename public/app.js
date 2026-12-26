@@ -7,9 +7,12 @@ const ITEM = 116, SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
 let config = { clientId: '' };
 let root = '', run = 0, all = [], paths = [], view = [], folder = null, at = 0;
 let wanted = null, scanning = false; // photo to return to after a reload
-let picks = new Set(), auto = true, bright = 1, stop = null;
+let picks = new Set(), auto = true, autoReady = false, bright = 1, stop = null;
 
-const keyOf = (f) => `${f.id}.${auto ? 'a' : 'o'}`;
+// JPG and PNG are often edited already, so they have their own auto exposure setting, off by default.
+const isReady = (f) => /\.(jpe?g|png)$/i.test(f?.name || '');
+const autoFor = (f) => (isReady(f) ? autoReady : auto);
+const keyOf = (f) => `${f.id}.${autoFor(f) ? 'a' : 'o'}`;
 const mb = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 const label = (p) => p || 'Main folder';
 const store = {
@@ -172,7 +175,7 @@ async function openFolder(link) {
   picks = new Set(store.get(`picks:${root}`, [])); turns = store.get(`turns:${root}`, {});
   opened = new Set(store.get(`open:${root}`, [])); $('findFolder').value = '';
   const last = store.get('recent', []).find((r) => r.id === root) || {};
-  wanted = last.photo || null; folder = last.folder ?? null; auto = last.auto !== false; bright = 1; scanNote = ''; scanning = true;
+  wanted = last.photo || null; folder = last.folder ?? null; auto = last.auto !== false; autoReady = last.autoReady === true; bright = 1; scanNote = ''; scanning = true;
   store.set('hidden', store.get('hidden', []).filter((x) => x !== root));
   $('start').hidden = true; $('app').hidden = false; $('onlyPicked').checked = false;
   refresh();
@@ -335,7 +338,7 @@ const seen = {
   },
 };
 async function fetchImage(f, small, signal) {
-  const useAuto = small || auto, kept = await seen.get(f.id);
+  const useAuto = small ? !isReady(f) : autoFor(f), kept = await seen.get(f.id);
   signal.throwIfAborted();
   const photo = kept || await asMe(getPreview(f, small, signal));
   if (!kept && !small) seen.set(f.id, photo);
@@ -381,7 +384,7 @@ async function show() {
   marks(); strip(true);
   $('photo').hidden = true;
   if (!f) { $('caption').textContent = ''; $('message').textContent = scanning ? 'Reading the folder...' : 'No photos here.'; return; }
-  if (!wanted) remember({ photo: f.id, folder, auto });
+  if (!wanted) remember({ photo: f.id, folder, auto, autoReady });
   $('caption').textContent = `${at + 1} / ${view.length}  ${f.path ? f.path + '/' : ''}${f.name}${f.size ? '  ' + mb(f.size) : ''}`;
   $('message').textContent = 'Loading...';
   const key = keyOf(f), next = [1, 2, 3, 4, -1].map((d) => view[at + d]).filter(Boolean);
@@ -412,7 +415,7 @@ function marks() {
   if (zoomedId !== view[at]?.id) { zoomedId = view[at]?.id; zoom = 1; panX = panY = 0; } // each photo starts at full frame
   place();
   $('photo').style.filter = bright === 1 ? '' : `brightness(${bright})`;
-  $('autoState').textContent = auto ? 'on' : 'off';
+  $('autoState').textContent = autoFor(view[at]) ? 'on' : 'off';
 }
 
 // ---- Zoom. Works on the preview that is already loaded, so it needs no extra download.
@@ -484,7 +487,7 @@ const actions = {
   brighter() { bright = Math.min(3, +(bright + 0.15).toFixed(2)); marks(); },
   darker() { bright = Math.max(0.4, +(bright - 0.15).toFixed(2)); marks(); },
   zoomIn: () => zoomTo(zoom * 1.4), zoomOut: () => zoomTo(zoom / 1.4), fit: () => zoomTo(1),
-  auto() { auto = !auto; bright = 1; show(); },
+  auto() { if (isReady(view[at])) autoReady = !autoReady; else auto = !auto; bright = 1; show(); },
   folders: toggleFolders,
   full() { document.fullscreenElement ? document.exitFullscreen() : $('app').requestFullscreen?.(); },
 };

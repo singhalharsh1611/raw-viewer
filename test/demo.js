@@ -21,8 +21,13 @@ add('subfolder001', 'cr2file_0001', 'IMG_0001.CR2', await cr2());
 add('subfolder002', 'neffile_0001', 'IMG_0001.NEF', await nef());
 add('subfolder002', 'neffile_0002', 'IMG_0001.NEF', await nef());
 add('subfolder002', 'badfile_0001', 'BROKEN.NEF', Buffer.from('not a photo at all'));
+if (process.env.JPGS) { // dark finished photos, which must not be brightened by default
+  const dark = sharp({ create: { width: 900, height: 600, channels: 3, background: { r: 30, g: 30, b: 30 } } });
+  for (const [i, ext] of ['JPG', 'jpeg', 'png'].entries()) add('subfolder001', `readyfile_${i}`, `EDITED_${i}.${ext}`, await dark.clone()[ext === 'png' ? 'png' : 'jpeg']().toBuffer());
+}
 async function makeReady(id, size) {
   const f = files.get(id), buf = typeof f === 'string' ? fs.readFileSync(f) : f;
+  if (id.startsWith('readyfile_')) return sharp(buf).resize(size, size, { fit: 'inside' }).jpeg().toBuffer();
   const p = await findPreview(reader(async (o, l) => buf.subarray(o, o + l)));
   return sharp(buf.subarray(p.off, p.off + p.len)).rotate({ 3: 180, 6: 90, 8: 270 }[p.orientation] || 0).resize(size, size, { fit: 'inside' }).jpeg().toBuffer();
 }
