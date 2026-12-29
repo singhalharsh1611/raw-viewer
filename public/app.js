@@ -346,7 +346,7 @@ async function fetchImage(f, small, signal) {
   signal.throwIfAborted();
   const photo = kept || await asMe(getPreview(f, small, signal));
   if (!kept && !small) seen.set(f.id, photo);
-  return URL.createObjectURL(await develop(photo, { auto: useAuto, size: small ? 240 : 1600 }));
+  return URL.createObjectURL(await develop(photo, { auto: useAuto, size: small ? 320 : 1600 }));
 }
 
 const ahead = new Map(); // preloaded images, so moving to the next photo is instant
@@ -374,6 +374,11 @@ function loadThumb(f) {
     const stopper = new AbortController(), p = fetchImage(f, true, stopper.signal);
     p.stopper = stopper; p.then(() => { p.done = true; }, () => { if (thumbs.get(f.id) === p) thumbs.delete(f.id); });
     thumbs.set(f.id, p);
+    if (thumbs.size > 3000) { // the grid can pass thousands of photos, so the oldest thumbnails are let go
+      const [id, oldest] = thumbs.entries().next().value;
+      thumbs.delete(id); if (!oldest.done) oldest.stopper.abort();
+      oldest.then((u) => URL.revokeObjectURL(u), () => {});
+    }
   }
   return thumbs.get(f.id);
 }
@@ -390,6 +395,7 @@ async function show() {
   if (!f) { $('caption').textContent = ''; $('message').textContent = scanning ? 'Reading the folder...' : 'No photos here.'; return; }
   if (!wanted) remember({ photo: f.id, folder, auto, autoReady });
   $('caption').textContent = `${at + 1} / ${view.length}  ${f.path ? f.path + '/' : ''}${f.name}${f.size ? '  ' + mb(f.size) : ''}`;
+  if (gridOn) { dropSkipped(new Set()); return; } // the grid needs thumbnails only
   $('message').textContent = 'Loading...';
   const key = keyOf(f), next = [1, 2, 3, 4, -1].map((d) => view[at + d]).filter(Boolean);
   dropSkipped(new Set([f, ...next].map(keyOf)));
@@ -448,33 +454,87 @@ let grab = null; // where the drag started, relative to the photo's position
 $('stage').addEventListener('pointerdown', (e) => { if (zoom > 1 && e.button === 0) { $('stage').setPointerCapture(e.pointerId); grab = [e.clientX - panX, e.clientY - panY]; } });
 $('stage').addEventListener('pointermove', (e) => { if ($('stage').hasPointerCapture(e.pointerId)) { panX = e.clientX - grab[0]; panY = e.clientY - grab[1]; place(); } });
 
+// One thumbnail with its file name. Long names are cut in the middle, so the number and the extension stay visible.
+function tile(f) {
+  const b = document.createElement('button'), pic = document.createElement('span'), name = document.createElement('span'), img = new Image();
+  const cut = Math.max(0, f.name.lastIndexOf('.') - 4), start = document.createElement('span'), end = document.createElement('span');
+  b.className = 'tile'; b.dataset.id = f.id; b.title = f.path ? `${f.path}/${f.name}` : f.name; b.tabIndex = -1;
+  img.alt = ''; img.draggable = false; pic.className = 'pic'; name.className = 'name';
+  start.textContent = f.name.slice(0, cut); end.textContent = f.name.slice(cut);
+  pic.append(img); name.append(start, end); b.append(pic, name);
+  // Wait briefly so fast scrolling does not request every thumbnail on the way.
+  setTimeout(() => { if (b.isConnected) loadThumb(f).then((u) => { img.src = u; }, () => { if (gridOn) gridInfo(); }); }, 150);
+  return b;
+}
+// Shows only the tiles from..to-1 inside a box, reusing the ones already there.
+function drawTiles(inner, from, to, put) {
+  const old = new Map([...inner.children].map((b) => [b.dataset.id, b])), keep = new Set();
+  for (let i = from; i < to; i++) {
+    const f = view[i], b = old.get(f.id) || tile(f), turn = turns[f.id] || 0;
+    put(b, i);
+    b.querySelector('img').style.transform = turn ? `rotate(${turn}deg) scale(${turn % 180 ? 0.68 : 1})` : '';
+    b.classList.toggle('picked', picks.has(f.id)); b.classList.toggle('on', i === at);
+    keep.add(b);
+  }
+  for (const b of old.values()) if (!keep.has(b)) { b.remove(); dropThumb(b.dataset.id); }
+  for (const b of keep) if (!b.isConnected) inner.append(b);
+}
 function strip(center) {
+  if (gridOn) return drawGrid();
   const box = $('strip');
   $('stripInner').style.width = `${view.length * ITEM}px`;
   if (center) box.scrollLeft = at * ITEM - box.clientWidth / 2 + ITEM / 2;
   const from = Math.max(0, Math.floor(box.scrollLeft / ITEM) - 1), to = Math.min(view.length, from + Math.ceil(box.clientWidth / ITEM) + 3);
-  const old = new Map([...$('stripInner').children].map((b) => [b.dataset.id, b]));
-  const keep = [];
-  for (let i = from; i < to; i++) {
-    const f = view[i];
-    let b = old.get(f.id);
-    if (!b) {
-      b = document.createElement('button');
-      b.dataset.id = f.id; b.title = f.name; b.tabIndex = -1;
-      const img = new Image(); img.alt = f.name;
-      // Wait briefly so fast scrolling does not request every thumbnail on the way.
-      setTimeout(() => { if (b.isConnected) loadThumb(f).then((u) => { img.src = u; }, () => {}); }, 150);
-      b.append(img);
-    }
+  drawTiles($('stripInner'), from, to, (b, i) => {
     b.onclick = () => { wanted = null; at = i; b.blur(); show(); };
     b.style.left = `${i * ITEM}px`;
-    const turn = turns[f.id] || 0;
-    b.firstChild.style.transform = turn ? `rotate(${turn}deg) scale(${turn % 180 ? 0.68 : 1})` : '';
-    b.className = `${picks.has(f.id) ? 'picked' : ''} ${i === at ? 'on' : ''}`;
-    keep.push(b);
-  }
-  for (const b of old.values()) if (!keep.includes(b)) { b.remove(); dropThumb(b.dataset.id); }
-  for (const b of keep) if (!b.isConnected) $('stripInner').append(b);
+  });
+}
+
+// ---- Grid: many thumbnails at once, to find a photo quickly.
+const SIZE = { min: 100, max: 320, start: 190 }, EDGE = 26;
+let gridOn = store.get('grid', false) === true, gridSize = Math.max(SIZE.min, Math.min(SIZE.max, Number(store.get('gridSize', SIZE.start)) || SIZE.start));
+let cols = 1, rowHeight = 1, gridAt = ''; // gridAt: the selected photo the grid last scrolled to
+function gridInfo() {
+  const f = view[at], until = isOneDrive(root) ? restEnds() : pauseEnds();
+  $('gridInfo').textContent = until ? `${service()} is temporarily limiting photos. Try again after ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+    : f ? `${at + 1} / ${view.length}  ${f.path ? f.path + '/' : ''}${f.name}` : '';
+}
+function drawGrid(center) {
+  $('grid').hidden = !view.length; // the message behind it says why there are no photos
+  if (!view.length) { $('gridInner').replaceChildren(); return; }
+  const box = $('gridBox'), room = Math.max(1, box.clientWidth - EDGE - 6);
+  cols = Math.max(1, Math.floor(room / gridSize));
+  const width = room / cols, row = Math.floor(at / cols), id = view[at]?.id;
+  rowHeight = Math.round(width * 0.7) + 24;
+  $('gridInner').style.height = `${Math.ceil(view.length / cols) * rowHeight}px`;
+  if (center) box.scrollTop = (row + 0.5) * rowHeight - box.clientHeight / 2;
+  else if (id !== gridAt) box.scrollTop = Math.max((row + 1) * rowHeight - box.clientHeight, Math.min(row * rowHeight, box.scrollTop));
+  gridAt = id;
+  const first = Math.max(0, Math.floor(box.scrollTop / rowHeight) - 1), from = Math.min(view.length, first * cols);
+  drawTiles($('gridInner'), from, Math.min(view.length, from + (Math.ceil(box.clientHeight / rowHeight) + 3) * cols), (b, i) => {
+    b.onclick = (e) => { b.blur(); if (e.pointerType === 'touch' && i === at) actions.open(); else { wanted = null; at = i; show(); } };
+    b.ondblclick = () => { at = i; actions.open(); };
+    b.style.cssText = `left:${EDGE + (i % cols) * width}px;top:${Math.floor(i / cols) * rowHeight}px;width:${width - 6}px;height:${rowHeight - 6}px`;
+  });
+  gridInfo();
+}
+// Keeps the selected photo in place while resizing, or the top row when the selected one is out of sight.
+function sizeGrid(to) {
+  const box = $('gridBox'), y = Math.floor(at / cols) * rowHeight - box.scrollTop, seen = y > -rowHeight && y < box.clientHeight;
+  const top = Math.floor(box.scrollTop / rowHeight) * cols;
+  gridSize = Math.round(Math.max(SIZE.min, Math.min(SIZE.max, to)));
+  store.set('gridSize', gridSize); $('gridSize').value = gridSize;
+  drawGrid(seen);
+  if (!seen) { box.scrollTop = Math.floor(top / cols) * rowHeight; drawGrid(); }
+}
+function showGrid(on) {
+  gridOn = on; store.set('grid', on);
+  $('app').classList.toggle('gridOn', on); $('grid').hidden = !on;
+  $('gridBtn').setAttribute('aria-pressed', on);
+  for (const name of ['darker', 'brighter', 'auto']) document.querySelector(`[data-do=${name}]`).disabled = on; // these change the big photo only
+  for (const b of $(on ? 'stripInner' : 'gridInner').children) dropThumb(b.dataset.id);
+  $(on ? 'stripInner' : 'gridInner').replaceChildren();
 }
 
 const move = (i) => { wanted = null; i = Math.max(0, Math.min(view.length - 1, i)); if (i !== at) { at = i; show(); } };
@@ -490,7 +550,14 @@ const actions = {
   save: () => downloadCurrent(), left: () => turn(-90), right: () => turn(90),
   brighter() { bright = Math.min(3, +(bright + 0.15).toFixed(2)); marks(); },
   darker() { bright = Math.max(0.4, +(bright - 0.15).toFixed(2)); marks(); },
-  zoomIn: () => zoomTo(zoom * 1.4), zoomOut: () => zoomTo(zoom / 1.4), fit: () => zoomTo(1),
+  zoomIn: () => (gridOn ? sizeGrid(gridSize * 1.25) : zoomTo(zoom * 1.4)), zoomOut: () => (gridOn ? sizeGrid(gridSize / 1.25) : zoomTo(zoom / 1.4)),
+  fit: () => (gridOn ? sizeGrid(SIZE.start) : zoomTo(1)),
+  grid() { showGrid(!gridOn); show(); if (gridOn) drawGrid(true); },
+  open() { if (gridOn && view.length) { wanted = null; actions.grid(); } },
+  up() { if (gridOn && at >= cols) move(at - cols); },
+  down() { if (gridOn && Math.floor(at / cols) < Math.floor((view.length - 1) / cols)) move(at + cols); },
+  pageUp() { if (gridOn) move(at - cols * Math.max(1, Math.floor($('gridBox').clientHeight / rowHeight))); },
+  pageDown() { if (gridOn) move(at + cols * Math.max(1, Math.floor($('gridBox').clientHeight / rowHeight))); },
   auto() { if (isReady(view[at])) autoReady = !autoReady; else auto = !auto; bright = 1; show(); },
   folders: toggleFolders,
   full() { document.fullscreenElement ? document.exitFullscreen() : $('app').requestFullscreen?.(); },
@@ -519,18 +586,25 @@ function turn(by) {
   store.set(`turns:${root}`, turns);
   marks(); strip(false);
 }
-const KEYS = { s: 'folders', z: 'zoomIn', x: 'zoomOut', 0: 'fit', d: 'save', '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
+const KEYS = { g: 'grid', Enter: 'open', ArrowUp: 'up', ArrowDown: 'down', PageUp: 'pageUp', PageDown: 'pageDown', s: 'folders', z: 'zoomIn', x: 'zoomOut', 0: 'fit', d: 'save', '[': 'left', ']': 'right', ArrowLeft: 'prev', ArrowRight: 'next', ' ': 'next', c: 'pick', a: 'auto', f: 'full', '+': 'brighter', '=': 'brighter', '-': 'darker', Home: 'first', End: 'last' };
 addEventListener('keydown', (e) => {
-  if (e.target.matches?.('input[type=text], input[type=search], select')) return;
+  if (e.target.matches?.('input[type=text], input[type=search], input[type=range], select') || (e.key === 'Enter' && e.target.closest?.('button, a'))) return;
   if ($('app').hidden || $('dl').open || $('expired').open || $('importBox').open || e.ctrlKey || e.metaKey || e.altKey) return;
   const name = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
-  if (!name || (e.repeat && ['pick', 'auto', 'full', 'save', 'folders'].includes(name))) return;
+  if (!name || (e.repeat && ['pick', 'auto', 'full', 'save', 'folders', 'grid', 'open'].includes(name)) || (gridOn && ['auto', 'brighter', 'darker'].includes(name))) return;
   e.preventDefault(); actions[name]();
 });
 document.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => { actions[b.dataset.do](); b.blur(); }; });
 $('strip').addEventListener('scroll', () => strip(false), { passive: true });
 addEventListener('resize', () => strip(true));
 new ResizeObserver(place).observe($('stage'));
+$('gridBox').addEventListener('scroll', () => { if (gridOn) drawGrid(); }, { passive: true });
+$('gridBox').addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(); sizeGrid(gridSize * Math.exp(-Math.max(-100, Math.min(100, e.deltaY)) / 500)); } }, { passive: false });
+new ResizeObserver(() => { if (gridOn) drawGrid(); }).observe($('gridBox'));
+Object.assign($('gridSize'), { min: SIZE.min, max: SIZE.max, value: gridSize });
+$('gridSize').oninput = (e) => sizeGrid(Number(e.target.value));
+$('gridSize').onchange = (e) => e.target.blur();
+showGrid(gridOn);
 // Keeps the buttons on one row: shorter labels first, then smaller ones. Only very narrow windows wrap.
 const tools = document.querySelector('.tools');
 new ResizeObserver(() => {
