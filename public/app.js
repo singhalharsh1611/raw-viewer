@@ -342,10 +342,11 @@ const seen = {
   },
 };
 async function fetchImage(f, small, signal) {
-  const useAuto = small ? !isReady(f) : autoFor(f), kept = await seen.get(f.id);
+  const useAuto = autoFor(f), kept = (small && sources.get(f.id)) || await seen.get(f.id);
   signal.throwIfAborted();
   const photo = kept || await asMe(getPreview(f, small, signal));
   if (!kept && !small) seen.set(f.id, photo);
+  if (!kept && small) { sources.set(f.id, photo); if (sources.size > 3000) sources.delete(sources.keys().next().value); }
   return URL.createObjectURL(await develop(photo, { auto: useAuto, size: small ? 320 : 1600 }));
 }
 
@@ -368,23 +369,26 @@ function load(f) {
 function dropSkipped(near) {
   for (const [url, p] of ahead) if (!p.done && !near.has(url)) { ahead.delete(url); p.stopper.abort(); }
 }
-const thumbs = new Map();
+const thumbs = new Map(), sources = new Map(); // sources: thumbnails as they arrived, so auto exposure can change without a new download
 function loadThumb(f) {
-  if (!thumbs.has(f.id)) {
+  const key = keyOf(f);
+  if (!thumbs.has(key)) {
     const stopper = new AbortController(), p = fetchImage(f, true, stopper.signal);
-    p.stopper = stopper; p.then(() => { p.done = true; }, () => { if (thumbs.get(f.id) === p) thumbs.delete(f.id); });
-    thumbs.set(f.id, p);
+    p.stopper = stopper; p.then(() => { p.done = true; }, () => { if (thumbs.get(key) === p) thumbs.delete(key); });
+    thumbs.set(key, p);
     if (thumbs.size > 3000) { // the grid can pass thousands of photos, so the oldest thumbnails are let go
-      const [id, oldest] = thumbs.entries().next().value;
-      thumbs.delete(id); if (!oldest.done) oldest.stopper.abort();
+      const [old, oldest] = thumbs.entries().next().value;
+      thumbs.delete(old); if (!oldest.done) oldest.stopper.abort();
       oldest.then((u) => URL.revokeObjectURL(u), () => {});
     }
   }
-  return thumbs.get(f.id);
+  return thumbs.get(key);
 }
 function dropThumb(id) {
-  const p = thumbs.get(id);
-  if (p && !p.done) { thumbs.delete(id); p.stopper.abort(); }
+  for (const key of [`${id}.a`, `${id}.o`]) {
+    const p = thumbs.get(key);
+    if (p && !p.done) { thumbs.delete(key); p.stopper.abort(); }
+  }
 }
 
 async function show() {
@@ -415,6 +419,16 @@ async function show() {
   }
 }
 
+// In the grid, auto exposure covers every photo in it. Raws and JPG/PNG can differ, which shows as "mixed".
+let kinds = { of: null };
+function kindsHere() {
+  if (kinds.of !== view) kinds = { of: view, ready: view.some(isReady), raw: view.some((f) => !isReady(f)) };
+  return kinds;
+}
+function autoAll() {
+  const { ready, raw } = kindsHere();
+  return ready && raw && auto !== autoReady ? 'mixed' : (ready && !raw ? autoReady : auto) ? 'on' : 'off';
+}
 function marks() {
   const on = Boolean(view[at] && picks.has(view[at].id));
   $('badge').hidden = !on;
@@ -425,7 +439,8 @@ function marks() {
   if (zoomedId !== view[at]?.id) { zoomedId = view[at]?.id; zoom = 1; panX = panY = 0; } // each photo starts at full frame
   place();
   $('photo').style.filter = bright === 1 ? '' : `brightness(${bright})`;
-  $('autoState').textContent = autoFor(view[at]) ? 'on' : 'off';
+  const state = gridOn ? autoAll() : autoFor(view[at]) ? 'on' : 'off';
+  if ($('autoState').textContent !== state) { $('autoState').textContent = state; fitTools(); }
 }
 
 // ---- Zoom. Works on the preview that is already loaded, so it needs no extra download.
@@ -462,16 +477,22 @@ function tile(f) {
   img.alt = ''; img.draggable = false; pic.className = 'pic'; name.className = 'name';
   start.textContent = f.name.slice(0, cut); end.textContent = f.name.slice(cut);
   pic.append(img); name.append(start, end); b.append(pic, name);
-  // Wait briefly so fast scrolling does not request every thumbnail on the way.
-  setTimeout(() => { if (b.isConnected) loadThumb(f).then((u) => { img.src = u; }, () => { if (gridOn) gridInfo(); }); }, 150);
   return b;
+}
+// Loads the picture for a new tile, or again after auto exposure changed.
+function fillTile(b, f) {
+  const key = keyOf(f), current = () => b.isConnected && b.dataset.key === key;
+  if (b.dataset.key === key) return;
+  b.dataset.key = key;
+  // Wait briefly so fast scrolling does not request every thumbnail on the way.
+  setTimeout(() => { if (current()) loadThumb(f).then((u) => { if (current()) b.querySelector('img').src = u; }, () => { if (gridOn) gridInfo(); }); }, sources.has(f.id) ? 0 : 150);
 }
 // Shows only the tiles from..to-1 inside a box, reusing the ones already there.
 function drawTiles(inner, from, to, put) {
   const old = new Map([...inner.children].map((b) => [b.dataset.id, b])), keep = new Set();
   for (let i = from; i < to; i++) {
     const f = view[i], b = old.get(f.id) || tile(f), turn = turns[f.id] || 0;
-    put(b, i);
+    put(b, i); fillTile(b, f);
     b.querySelector('img').style.transform = turn ? `rotate(${turn}deg) scale(${turn % 180 ? 0.68 : 1})` : '';
     b.classList.toggle('picked', picks.has(f.id)); b.classList.toggle('on', i === at);
     keep.add(b);
@@ -532,7 +553,7 @@ function showGrid(on) {
   gridOn = on; store.set('grid', on);
   $('app').classList.toggle('gridOn', on); $('grid').hidden = !on;
   $('gridBtn').setAttribute('aria-pressed', on);
-  for (const name of ['darker', 'brighter', 'auto']) document.querySelector(`[data-do=${name}]`).disabled = on; // these change the big photo only
+  for (const name of ['darker', 'brighter']) document.querySelector(`[data-do=${name}]`).disabled = on; // these change the big photo only
   for (const b of $(on ? 'stripInner' : 'gridInner').children) dropThumb(b.dataset.id);
   $(on ? 'stripInner' : 'gridInner').replaceChildren();
 }
@@ -558,7 +579,11 @@ const actions = {
   down() { if (gridOn && Math.floor(at / cols) < Math.floor((view.length - 1) / cols)) move(at + cols); },
   pageUp() { if (gridOn) move(at - cols * Math.max(1, Math.floor($('gridBox').clientHeight / rowHeight))); },
   pageDown() { if (gridOn) move(at + cols * Math.max(1, Math.floor($('gridBox').clientHeight / rowHeight))); },
-  auto() { if (isReady(view[at])) autoReady = !autoReady; else auto = !auto; bright = 1; show(); },
+  auto() {
+    if (gridOn) { const on = autoAll() !== 'on', { ready, raw } = kindsHere(); if (ready) autoReady = on; if (raw) auto = on; }
+    else if (isReady(view[at])) autoReady = !autoReady; else auto = !auto;
+    bright = 1; show();
+  },
   folders: toggleFolders,
   full() { document.fullscreenElement ? document.exitFullscreen() : $('app').requestFullscreen?.(); },
 };
@@ -591,7 +616,7 @@ addEventListener('keydown', (e) => {
   if (e.target.matches?.('input[type=text], input[type=search], input[type=range], select') || (e.key === 'Enter' && e.target.closest?.('button, a'))) return;
   if ($('app').hidden || $('dl').open || $('expired').open || $('importBox').open || e.ctrlKey || e.metaKey || e.altKey) return;
   const name = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
-  if (!name || (e.repeat && ['pick', 'auto', 'full', 'save', 'folders', 'grid', 'open'].includes(name)) || (gridOn && ['auto', 'brighter', 'darker'].includes(name))) return;
+  if (!name || (e.repeat && ['pick', 'auto', 'full', 'save', 'folders', 'grid', 'open'].includes(name)) || (gridOn && ['brighter', 'darker'].includes(name))) return;
   e.preventDefault(); actions[name]();
 });
 document.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => { actions[b.dataset.do](); b.blur(); }; });
@@ -607,12 +632,13 @@ $('gridSize').onchange = (e) => e.target.blur();
 showGrid(gridOn);
 // Keeps the buttons on one row: shorter labels first, then smaller ones. Only very narrow windows wrap.
 const tools = document.querySelector('.tools');
-new ResizeObserver(() => {
+function fitTools() {
   for (const size of ['', 'compact', 'compact tiny', 'compact wrap']) {
     tools.className = `tools ${size}`;
     if (tools.lastElementChild.getBoundingClientRect().right - tools.firstElementChild.getBoundingClientRect().left <= tools.clientWidth - 14) break;
   }
-}).observe(tools);
+}
+new ResizeObserver(fitTools).observe(tools);
 $('onlyPicked').onchange = (e) => { e.target.blur(); refresh(); };
 $('findFolder').oninput = counts;
 $('foldersBtn').onclick = (e) => { toggleFolders(); e.currentTarget.blur(); };
@@ -887,7 +913,7 @@ addEventListener('hashchange', route);
 $('signIn').onclick = () => signIn().then(route, (e) => { if (e.blocked) signInOnThisTab(); else $('startError').textContent = e.message; });
 $('signOut').onclick = () => {
   if (token) window.google?.accounts?.oauth2.revoke(token.value, () => {});
-  forgetToken(); ahead.clear(); thumbs.clear(); window.caches?.delete('lists'); window.caches?.delete('previews'); location.hash = ''; route();
+  forgetToken(); ahead.clear(); thumbs.clear(); sources.clear(); window.caches?.delete('lists'); window.caches?.delete('previews'); location.hash = ''; route();
 };
 $('renew').onclick = () => signIn().then(() => {
   $('expired').close();

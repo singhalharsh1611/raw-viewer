@@ -18,7 +18,7 @@ Open any folder your Google account can view.
 | Z / X / 0 | Zoom in / zoom out / fit. The mouse wheel, double-click and dragging also work |
 | + / - | Brighter / darker |
 | F | Full screen |
-| G | Grid view. Arrow keys, Page Up and Page Down move, Enter or double-click opens the photo, Z / X / 0 or Ctrl + mouse wheel change the thumbnail size |
+| G | Grid view. Arrow keys, Page Up and Page Down move, Enter or double-click opens the photo, Z / X / 0 or Ctrl + mouse wheel change the thumbnail size, A turns auto exposure on or off for every photo in the grid |
 | Home / End | First / last |
 
 Picks are remembered in the browser, separately for each web address. Picked photos download as ZIP files of up to 50 photos, with subfolders and names kept. Chrome and Edge can also save straight into a folder.
