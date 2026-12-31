@@ -2,14 +2,25 @@
 import { isOneDrive, listOneDrive, oneDriveInfo, openOneDrive, oneDrivePreview } from './onedrive.js?v=eaa1766144';
 import { findPreview, reader } from './raw.js?v=6eab40a6c2';
 const FOLDER = 'application/vnd.google-apps.folder', SHORTCUT = 'application/vnd.google-apps.shortcut';
-const PAUSE = 15 * 60 * 1000;
 export const drive = { base: 'https://www.googleapis.com/drive/v3', token: () => '' };
 const fail = (message, more) => Object.assign(new Error(message), more);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// When Google says there are too many requests, stop asking for photos for a while.
-export function pauseEnds() { const t = Number(localStorage.getItem('pausedUntil')) || 0; return t > Date.now() ? t : 0; }
-function pause() { localStorage.setItem('pausedUntil', Date.now() + PAUSE); return fail('Google is limiting requests', { blocked: true }); }
+// When Google says there are too many requests, stop asking for photos: 30 seconds first, then twice as long each time
+// it refuses again, up to 15 minutes. Google does not say how long its limit lasts. Its reply is kept, to show it.
+const rest = () => { try { return JSON.parse(localStorage.getItem('googleRest')) || {}; } catch { return {}; } };
+export function pauseEnds() { const t = Number(rest().until) || 0; return t > Date.now() ? t : 0; }
+export const googleSaid = () => String(rest().said || '');
+async function pause(res, text) {
+  text ??= await res.text().catch(() => '');
+  if (!pauseEnds()) { // several requests can be refused at once, which counts as one refusal
+    const last = rest(), again = Date.now() - last.until < 600e3;
+    const seconds = Math.min(900, Math.max(again ? last.seconds * 2 : 30, Number(res.headers.get('retry-after')) || 0));
+    const words = text.replace(/<(style|script|title)[\s\S]*?<\/\1>|<[^>]*>/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+    localStorage.setItem('googleRest', JSON.stringify({ until: Date.now() + seconds * 1000, seconds, said: `code ${res.status}${words ? `, "${words}"` : ''}` }));
+  }
+  return fail('Google is limiting requests', { blocked: true });
+}
 
 export async function call(path, params, { id, rk, signal, headers = {} } = {}) {
   const url = new URL(drive.base + path);
@@ -27,7 +38,7 @@ export async function call(path, params, { id, rk, signal, headers = {} } = {}) 
     let reason = '';
     try { reason = JSON.parse(text).error.errors[0].reason; } catch {}
     if (res.status === 401) throw fail('Your Google sign-in has expired.', { expired: true });
-    if (/automated queries/i.test(text)) throw pause();
+    if (/automated queries/i.test(text)) throw await pause(res, text);
     if ((res.status === 429 || res.status >= 500 || /rateLimitExceeded/i.test(reason)) && i < 3) { await wait(1000 * 2 ** i + Math.random() * 500); continue; }
     if (res.status === 404) throw fail('Not found. Check the link, and that your Google account can open this folder.', { missing: true });
     if (res.status === 429 || /LimitExceeded|QuotaExceeded/i.test(reason)) throw fail('Google is limiting downloads right now.', { blocked: true });
@@ -85,7 +96,7 @@ async function readyPreview(f, size, signal) {
     if (!link) return null;
     const res = await fetch(link.url.replace(/=s\d+.*$/, `=s${size}`), { signal }).catch((e) => { if (signal.aborted) throw e; });
     if (res?.ok) return res.blob();
-    if (res?.status === 429) throw pause();
+    if (res?.status === 429) throw await pause(res);
     if (fresh) return null;
   }
 }

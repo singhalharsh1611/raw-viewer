@@ -57,7 +57,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding:
 #start { position: relative; }
 #zoomLevel { position: absolute; top: 12px; left: 12px; background: #000a; padding: 4px 10px; border-radius: 4px; }
 #photo.sideways { inset: 50% auto auto 50%; width: 100cqh; height: 100cqw; transform: translate(-50%, -50%) translate(var(--x, 0px), var(--y, 0px)) scale(var(--zoom, 1)) rotate(var(--turn)); }
-#message { position: absolute; inset: 45% 20px auto; margin: 0; text-align: center; color: var(--dim); }
+#message { white-space: pre-line; position: absolute; inset: 45% 20px auto; margin: 0; text-align: center; color: var(--dim); }
 #badge { position: absolute; top: 12px; right: 12px; background: var(--pick); color: #1b1b1b; font-weight: 600; padding: 4px 10px; border-radius: 4px; }
 #caption { position: absolute; left: 0; bottom: 0; max-width: 100%; padding: 4px 10px; background: #000a; overflow-wrap: anywhere; }
 .tools button { flex: none; white-space: nowrap; }

@@ -7,6 +7,7 @@ import { serve } from './serve.js';
 import { cr2, nef } from './fixtures.js';
 import { findPreview, reader } from '../public/raw.js';
 const dir = process.argv[2], PORT = 3999;
+let firstThumb = 0; // set BLOCK_THUMBS=n to refuse ready-made previews for n seconds
 let reads = 0; // set BLOCK_AFTER=n to imitate Google's automated-queries block after n reads
 const raws = dir ? fs.readdirSync(dir).filter((f) => /\.arw$/i.test(f)).slice(0, 12) : [];
 const FT = 'application/vnd.google-apps.folder';
@@ -54,7 +55,7 @@ http.createServer((req, res) => {
   const ready = /^\/thumb\/([\w-]+)=s(\d+)$/.exec(req.url);
   if (ready) {
     console.log('ready preview', ready[2]);
-    if (process.env.BLOCK_THUMBS) { res.writeHead(429); return res.end('automated queries'); }
+    if (Date.now() - (firstThumb ||= Date.now()) < 1000 * (process.env.BLOCK_THUMBS || 0)) { res.writeHead(429); return res.end('automated queries'); }
     return makeReady(ready[1], +ready[2]).then((b) => setTimeout(() => res.end(b), 300), () => { res.writeHead(404); res.end(); });
   }
   { // sign-in mode: "stranger" is signed in but has no access to these files

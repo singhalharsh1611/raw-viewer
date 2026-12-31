@@ -1,5 +1,5 @@
 import { crc32, makeZip, makeBatches } from './zip.js?v=436ee4ae2f';
-import { drive, listFolder, getInfo, getPreview, openFile, pauseEnds } from './drive.js?v=f23c791289';
+import { drive, listFolder, getInfo, getPreview, openFile, pauseEnds, googleSaid } from './drive.js?v=6928f82070';
 import { FOLDER_ID, isOneDrive, parseOneDrive, restEnds } from './onedrive.js?v=eaa1766144';
 import { develop } from './exposure.js?v=1e18fbd615';
 const $ = (id) => document.getElementById(id);
@@ -321,32 +321,34 @@ function counts() {
   if (find && !visible.length) $('tree').append(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'No folder with that name.' }));
 }
 
-// Full previews are kept in this browser, so photos already seen open without asking Google again.
+// Previews and thumbnails are kept in this browser, so photos already seen open without asking Google again.
 const KEEP = 40000;
-const seen = {
+const saved = (box) => ({
   async get(id) {
     try {
-      const r = await (await caches.open('previews')).match(`/preview/${id}`);
+      const r = await (await caches.open(box)).match(`/preview/${id}`);
       return r && { blob: await r.blob(), angle: r.headers.has('x-angle') ? Number(r.headers.get('x-angle')) : undefined };
     } catch { return null; }
   },
   async set(id, { blob, angle }) {
-    try { await (await caches.open('previews')).put(`/preview/${id}`, new Response(blob, { headers: angle === undefined ? {} : { 'x-angle': String(angle) } })); } catch {}
+    try { await (await caches.open(box)).put(`/preview/${id}`, new Response(blob, { headers: angle === undefined ? {} : { 'x-angle': String(angle) } })); } catch {}
   },
   async trim() {
     try {
-      const c = await caches.open('previews'), keys = await c.keys(), { usage, quota } = await navigator.storage.estimate();
+      const c = await caches.open(box), keys = await c.keys(), { usage, quota } = await navigator.storage.estimate();
       const keep = Math.min(KEEP, usage > quota / 2 ? Math.floor(keys.length * 0.7) : KEEP); // oldest go first when the browser's space runs low
       for (const k of keys.slice(0, Math.max(0, keys.length - keep))) await c.delete(k);
     } catch {}
   },
-};
+});
+const seen = saved('previews'), seenSmall = saved('thumbs');
 async function fetchImage(f, small, signal) {
-  const useAuto = autoFor(f), kept = (small && sources.get(f.id)) || await seen.get(f.id);
+  const useAuto = autoFor(f), kept = (small && (sources.get(f.id) || await seenSmall.get(f.id))) || await seen.get(f.id);
   signal.throwIfAborted();
   const photo = kept || await asMe(getPreview(f, small, signal));
   if (!kept && !small) seen.set(f.id, photo);
-  if (!kept && small) { sources.set(f.id, photo); if (sources.size > 3000) sources.delete(sources.keys().next().value); }
+  if (!kept && small && photo.blob.size < 200e3) seenSmall.set(f.id, photo); // a camera's own full-size JPEG is too big to keep as a thumbnail
+  if (small && !sources.has(f.id) && (!kept || photo.blob.size < 200e3)) { sources.set(f.id, photo); if (sources.size > 3000) sources.delete(sources.keys().next().value); }
   return URL.createObjectURL(await develop(photo, { auto: useAuto, size: small ? 320 : 1600 }));
 }
 
@@ -391,6 +393,24 @@ function dropThumb(id) {
   }
 }
 
+// While Google or OneDrive limits photos: says until when, and carries on by itself after that.
+let carryOn = 0;
+function limited() {
+  const until = isOneDrive(root) ? restEnds() : pauseEnds();
+  if (!until) return '';
+  clearTimeout(carryOn);
+  carryOn = setTimeout(() => {
+    if (document.hidden) { document.addEventListener('visibilitychange', retry, { once: true }); return; } // nobody is looking
+    retry();
+  }, until - Date.now() + 200);
+  return `${service()} is limiting photos. Trying again by itself at ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}. Your picks are saved.`;
+}
+const reply = () => (isOneDrive(root) || !googleSaid() ? '' : `\nGoogle's reply: ${googleSaid()}`);
+function retry() {
+  if ($('app').hidden || !view.length) return;
+  if (!gridOn && $('photo').hidden) show(); else strip(false);
+}
+
 async function show() {
   let f = view[at];
   if (wanted && f?.id !== wanted) f = null; // still looking for the photo to return to
@@ -412,10 +432,8 @@ async function show() {
     for (const x of next) load(x).catch(() => {});
   } catch {
     if (!current()) return;
-    const pausedUntil = isOneDrive(f.rk) ? restEnds() : pauseEnds();
-    $('message').textContent = pausedUntil
-      ? `${service()} is temporarily limiting photo downloads. Your picks are saved. Try again after ${new Date(pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
-      : 'This photo could not be previewed. You can still pick it.';
+    const why = limited();
+    $('message').textContent = why ? why + reply() : 'This photo could not be previewed. You can still pick it.';
   }
 }
 
@@ -485,7 +503,10 @@ function fillTile(b, f) {
   if (b.dataset.key === key) return;
   b.dataset.key = key;
   // Wait briefly so fast scrolling does not request every thumbnail on the way.
-  setTimeout(() => { if (current()) loadThumb(f).then((u) => { if (current()) b.querySelector('img').src = u; }, () => { if (gridOn) gridInfo(); }); }, sources.has(f.id) ? 0 : 150);
+  setTimeout(() => { if (current()) loadThumb(f).then((u) => { if (current()) b.querySelector('img').src = u; }, (e) => {
+    if (e.blocked && current()) delete b.dataset.key; // ask again once the limit is over
+    if (gridOn) gridInfo(); else if (e.blocked) limited();
+  }); }, sources.has(f.id) ? 0 : 150);
 }
 // Shows only the tiles from..to-1 inside a box, reusing the ones already there.
 function drawTiles(inner, from, to, put) {
@@ -517,9 +538,9 @@ const SIZE = { min: 100, max: 320, start: 190 }, EDGE = 26;
 let gridOn = store.get('grid', false) === true, gridSize = Math.max(SIZE.min, Math.min(SIZE.max, Number(store.get('gridSize', SIZE.start)) || SIZE.start));
 let cols = 1, rowHeight = 1, gridAt = ''; // gridAt: the selected photo the grid last scrolled to
 function gridInfo() {
-  const f = view[at], until = isOneDrive(root) ? restEnds() : pauseEnds();
-  $('gridInfo').textContent = until ? `${service()} is temporarily limiting photos. Try again after ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
-    : f ? `${at + 1} / ${view.length}  ${f.path ? f.path + '/' : ''}${f.name}` : '';
+  const f = view[at], why = limited();
+  $('gridInfo').title = why && why + reply();
+  $('gridInfo').textContent = why ? why + reply() : f ? `${at + 1} / ${view.length}  ${f.path ? f.path + '/' : ''}${f.name}` : '';
 }
 function drawGrid(center) {
   $('grid').hidden = !view.length; // the message behind it says why there are no photos
@@ -913,7 +934,7 @@ addEventListener('hashchange', route);
 $('signIn').onclick = () => signIn().then(route, (e) => { if (e.blocked) signInOnThisTab(); else $('startError').textContent = e.message; });
 $('signOut').onclick = () => {
   if (token) window.google?.accounts?.oauth2.revoke(token.value, () => {});
-  forgetToken(); ahead.clear(); thumbs.clear(); sources.clear(); window.caches?.delete('lists'); window.caches?.delete('previews'); location.hash = ''; route();
+  forgetToken(); ahead.clear(); thumbs.clear(); sources.clear(); window.caches?.delete('lists'); window.caches?.delete('previews'); window.caches?.delete('thumbs'); location.hash = ''; route();
 };
 $('renew').onclick = () => signIn().then(() => {
   $('expired').close();
@@ -923,6 +944,6 @@ $('expired').addEventListener('cancel', (e) => e.preventDefault());
 fetch('/config.json').then((r) => r.json()).then((c) => {
   config = c; if (c.base) drive.base = c.base;
   const problem = comeBack();
-  route(); seen.trim(); $('startError').textContent = problem;
+  route(); seen.trim(); seenSmall.trim(); $('startError').textContent = problem;
   return setUpSignIn().catch((e) => { if (!e.blocked) throw e; });
 }).catch((e) => { $('startError').textContent = e.message; });
